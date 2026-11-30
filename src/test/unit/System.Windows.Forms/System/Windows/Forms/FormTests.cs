@@ -13,6 +13,19 @@ namespace System.Windows.Forms.Tests;
 public partial class FormTests
 {
     [WinFormsFact]
+    public void Form_ClientSize_IsBrowsableAndSerializable()
+    {
+        using Form form = new();
+        PropertyDescriptor property = TypeDescriptor.GetProperties(form, [BrowsableAttribute.Yes])[nameof(Form.ClientSize)];
+        Assert.NotNull(property);
+        Assert.Equal(DesignerSerializationVisibility.Visible, property.SerializationVisibility);
+
+        Size clientSize = new(224, 120);
+        property.SetValue(form, clientSize);
+        Assert.Equal(clientSize, form.ClientSize);
+    }
+    
+    [WinFormsFact]
     public void Form_Ctor_Default()
     {
         using SubForm control = new();

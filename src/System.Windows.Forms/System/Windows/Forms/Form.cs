@@ -726,6 +726,7 @@ public partial class Form : ContainerControl
     /// <summary>
     ///  Gets or sets the size of the client area of the form.
     /// </summary>
+    [Browsable(true)]
     [Localizable(true)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
     public new Size ClientSize
