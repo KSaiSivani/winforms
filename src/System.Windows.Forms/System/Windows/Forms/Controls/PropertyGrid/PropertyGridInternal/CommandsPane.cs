@@ -203,8 +203,10 @@ internal partial class CommandsPane : PropertyGrid.SnappableControl
     private void InitializeLabelLinks()
     {
         Label.Links.Clear();
+        Debug.Assert(_verbs is not null, "Links are initialized only while verbs are set.");
+
         StringBuilder sb = new();
-        Point[] links = new Point[_verbs!.Length];
+        Point[] links = new Point[_verbs.Length];
         int index = 0;
         bool firstVerb = true;
 

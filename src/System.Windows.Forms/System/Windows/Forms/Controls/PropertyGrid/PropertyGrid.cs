@@ -131,7 +131,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
     private readonly ComponentChangedEventHandler _onComponentChanged;
 
     // The cookies for our connection points on objects that support IPropertyNotifySink
-    private AxHost.ConnectionPointCookie[]? _connectionPointCookies;
+    private AxHost.ConnectionPointCookie?[]? _connectionPointCookies;
 
     private static readonly object s_propertyValueChangedEvent = new();
     private static readonly object s_comComponentNameChangedEvent = new();
@@ -878,21 +878,16 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         {
             // Valid values are 0x0 to 0x3
             SourceGenerated.EnumValidator.Validate(value);
-            ToolStripButton newButton;
+            Debug.Assert(_viewSortButtons is not null, "The toolbar is initialized before setting the sort order.");
 
-            if ((value & PropertySort.Categorized) != 0)
+            int buttonIndex = value switch
             {
-                newButton = _viewSortButtons[CategorySortButtonIndex];
-            }
-            else if ((value & PropertySort.Alphabetical) != 0)
-            {
-                newButton = _viewSortButtons[AlphaSortButtonIndex];
-            }
-            else
-            {
-                newButton = _viewSortButtons[NoSortButtonIndex];
-            }
+                PropertySort.Categorized or PropertySort.CategorizedAlphabetical => CategorySortButtonIndex,
+                PropertySort.Alphabetical => AlphaSortButtonIndex,
+                _ => NoSortButtonIndex
+            };
 
+            ToolStripButton newButton = _viewSortButtons[buttonIndex];
             GridItem? selectedGridItem = SelectedGridItem;
 
             OnViewSortButtonClick(newButton, EventArgs.Empty);
@@ -1719,7 +1714,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
                 else
                 {
                     // Just call the default constructor.
-                    tab = (PropertyTab)Activator.CreateInstance(tabType)!;
+                    tab = (PropertyTab?)Activator.CreateInstance(tabType);
                 }
             }
             catch (Exception exception)
@@ -2841,8 +2836,8 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
             return;
         }
 
-        // _targetMove is initialized in OnMouseDown.
-        int yNew = DividerLimitMove(_targetMove!, me.Y);
+        Debug.Assert(_targetMove is not null, "A divider move has a target set by OnMouseDown.");
+        int yNew = DividerLimitMove(_targetMove, me.Y);
 
         if (yNew != _dividerMoveY)
         {
@@ -2865,9 +2860,9 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
 
         DividerDraw(_dividerMoveY);
 
-        // _targetMove is initialized in OnMouseDown.
-        _dividerMoveY = DividerLimitMove(_targetMove!, me.Y);
-        Rectangle rectDoc = _targetMove!.Bounds;
+        Debug.Assert(_targetMove is not null, "A divider move has a target set by OnMouseDown.");
+        _dividerMoveY = DividerLimitMove(_targetMove, me.Y);
+        Rectangle rectDoc = _targetMove.Bounds;
         if (_dividerMoveY != rectDoc.Y)
         {
             // We subtract half the height so the mouse is still over the divider.
@@ -3540,15 +3535,9 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
 
         try
         {
-            int index = -1;
-            if (components is not null)
+            if (components is not null && Array.IndexOf(components, component) is >= 0 and var index)
             {
-                index = Array.IndexOf(components, component);
-            }
-
-            if (index >= 0)
-            {
-                object[] newComponents = new object[components!.Length - 1];
+                object[] newComponents = new object[components.Length - 1];
                 Array.Copy(components, 0, newComponents, 0, index);
                 Array.Copy(components, index + 1, newComponents, index, components.Length - index - 1);
                 components = newComponents;
@@ -3721,8 +3710,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         {
             _designerSelections ??= [];
 
-            // If _selectedTab is null, we will set the _designerSelections item to -1.
-            _designerSelections[_designerHost.GetHashCode()] = _tabs.IndexOf(_selectedTab!);
+            _designerSelections[_designerHost.GetHashCode()] = _selectedTab is null ? -1 : _tabs.IndexOf(_selectedTab);
         }
     }
 
@@ -4016,16 +4004,20 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         _largeButtonImages?.Dispose();
         _largeButtonImages = null;
 
+        ImageList toolbarImages;
         if (LargeButtons)
         {
             EnsureLargeButtons();
+            toolbarImages = _largeButtonImages;
+        }
+        else
+        {
+            toolbarImages = _normalButtonImages;
         }
 
-        _toolStrip.ImageList = LargeButtons ? _largeButtonImages : _normalButtonImages;
-
+        _toolStrip.ImageList = toolbarImages;
         // Covers LargeButtons only (_largeButtonImages isn't ready earlier); a no-op otherwise.
-        Debug.Assert(_toolStrip.ImageList is not null, "The toolbar has a normal or large image list.");
-        _toolStrip.ImageScalingSize = _toolStrip.ImageList.ImageSize;
+        _toolStrip.ImageScalingSize = toolbarImages.ImageSize;
 
         using (SuspendLayoutScope scope = new(_toolStrip))
         {
@@ -4105,10 +4097,10 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         // First clear any existing sinks.
         for (int i = 0; _connectionPointCookies is not null && i < _connectionPointCookies.Length; i++)
         {
-            if (_connectionPointCookies[i] is not null)
+            if (_connectionPointCookies[i] is { } cookie)
             {
-                _connectionPointCookies[i].Disconnect();
-                _connectionPointCookies[i] = null!;
+                cookie.Disconnect();
+                _connectionPointCookies[i] = null;
             }
         }
 
@@ -4121,7 +4113,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         // It's okay if our array is too big, we'll just reuse it and ignore the empty slots.
         if (_connectionPointCookies is null || (_selectedObjects.Length > _connectionPointCookies.Length))
         {
-            _connectionPointCookies = new AxHost.ConnectionPointCookie[_selectedObjects.Length];
+            _connectionPointCookies = new AxHost.ConnectionPointCookie?[_selectedObjects.Length];
         }
 
         for (int i = 0; i < _selectedObjects.Length; i++)
