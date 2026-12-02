@@ -882,15 +882,15 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
 
             if ((value & PropertySort.Categorized) != 0)
             {
-                newButton = _viewSortButtons![CategorySortButtonIndex];
+                newButton = _viewSortButtons[CategorySortButtonIndex];
             }
             else if ((value & PropertySort.Alphabetical) != 0)
             {
-                newButton = _viewSortButtons![AlphaSortButtonIndex];
+                newButton = _viewSortButtons[AlphaSortButtonIndex];
             }
             else
             {
-                newButton = _viewSortButtons![NoSortButtonIndex];
+                newButton = _viewSortButtons[NoSortButtonIndex];
             }
 
             GridItem? selectedGridItem = SelectedGridItem;
@@ -1245,11 +1245,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
             if (value)
             {
                 EnsureLargeButtons();
-                if (_largeButtonImages is not null)
-                {
-                    _toolStrip.ImageScalingSize = _largeButtonImages.ImageSize;
-                }
-
+                _toolStrip.ImageScalingSize = _largeButtonImages.ImageSize;
                 _toolStrip.ImageList = _largeButtonImages;
             }
             else
@@ -1352,16 +1348,18 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         }
     }
 
-    private int AddImage(Bitmap image)
+    private static int AddImage(ImageList images, Bitmap? image)
     {
+        ArgumentNullException.ThrowIfNull(image);
+
         if (image.RawFormat.Guid != ImageFormat.Icon.Guid)
         {
             image.MakeTransparent();
         }
 
         image = ScaleHelper.CopyAndScaleToSize(image, s_normalButtonSize);
-        int result = _normalButtonImages!.Images.Count;
-        _normalButtonImages.Images.Add(image);
+        int result = images.Images.Count;
+        images.Images.Add(image);
 
         return result;
     }
@@ -2101,6 +2099,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         }
     }
 
+    [MemberNotNull(nameof(_largeButtonImages))]
     private void EnsureLargeButtons()
     {
         if (_largeButtonImages is not null)
@@ -2115,18 +2114,18 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
 
         if (ScaleHelper.IsScalingRequirementMet)
         {
-            AddLargeImage(_alphaBitmap);
-            AddLargeImage(_categoryBitmap);
+            AddLargeImage(_largeButtonImages, _alphaBitmap);
+            AddLargeImage(_largeButtonImages, _categoryBitmap);
 
             if (_tabs.Count > 1)
             {
                 foreach (var tab in _tabs)
                 {
-                    AddLargeImage(tab.Tab.Bitmap);
+                    AddLargeImage(_largeButtonImages, tab.Tab.Bitmap);
                 }
             }
 
-            AddLargeImage(_propertyPageBitmap);
+            AddLargeImage(_largeButtonImages, _propertyPageBitmap);
         }
         else
         {
@@ -2148,7 +2147,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
     }
 
     // This method should be called only inside a if (ScaleHelper.IsScalingRequirementMet) clause.
-    private void AddLargeImage(Bitmap? originalBitmap)
+    private static void AddLargeImage(ImageList images, Bitmap? originalBitmap)
     {
         if (originalBitmap is null)
         {
@@ -2158,7 +2157,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         try
         {
             Bitmap largeBitmap = ScaleHelper.CopyAndScaleToSize(originalBitmap, s_largeButtonSize);
-            _largeButtonImages!.Images.Add(largeBitmap);
+            images.Images.Add(largeBitmap);
         }
         catch (Exception ex)
         {
@@ -3097,10 +3096,12 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
 
     private void OnViewSortButtonClick(object? sender, EventArgs e)
     {
+        Debug.Assert(_viewSortButtons is not null, "Sort buttons are initialized before handling a click.");
+
         using (FreezePaintScope _ = new(this))
         {
             // Is this tab selected? If so, do nothing.
-            if (sender == _viewSortButtons![_selectedViewSort])
+            if (sender == _viewSortButtons[_selectedViewSort])
             {
                 _viewSortButtons[_selectedViewSort].Checked = true;
                 return;
@@ -3162,7 +3163,9 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
 
     private void OnViewPropertyPagesButtonClick(object? sender, EventArgs e)
     {
-        if (_viewPropertyPagesButton!.Enabled &&
+        Debug.Assert(_viewPropertyPagesButton is not null, "The property pages button is initialized before handling a click.");
+
+        if (_viewPropertyPagesButton.Enabled &&
             _selectedObjects is not null &&
             _selectedObjects.Length > 0)
         {
@@ -3908,7 +3911,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
             try
             {
                 _alphaBitmap ??= SortByPropertyImage;
-                alphaIndex = AddImage(_alphaBitmap);
+                alphaIndex = AddImage(_normalButtonImages, _alphaBitmap);
             }
             catch (Exception)
             {
@@ -3917,7 +3920,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
             try
             {
                 _categoryBitmap ??= SortByCategoryImage;
-                categoryIndex = AddImage(_categoryBitmap);
+                categoryIndex = AddImage(_normalButtonImages, _categoryBitmap);
             }
             catch (Exception)
             {
@@ -3975,7 +3978,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
             {
                 try
                 {
-                    info.Button.ImageIndex = AddImage(info.Tab.Bitmap!);
+                    info.Button.ImageIndex = AddImage(_normalButtonImages, info.Tab.Bitmap);
                     buttonList.Add(info.Button);
                 }
                 catch (Exception ex)
@@ -3993,7 +3996,7 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         try
         {
             _propertyPageBitmap ??= ShowPropertyPageImage;
-            designPage = AddImage(_propertyPageBitmap);
+            designPage = AddImage(_normalButtonImages, _propertyPageBitmap);
         }
         catch (Exception)
         {
@@ -4021,7 +4024,8 @@ public partial class PropertyGrid : ContainerControl, IComPropertyBrowser, IProp
         _toolStrip.ImageList = LargeButtons ? _largeButtonImages : _normalButtonImages;
 
         // Covers LargeButtons only (_largeButtonImages isn't ready earlier); a no-op otherwise.
-        _toolStrip.ImageScalingSize = _toolStrip.ImageList!.ImageSize;
+        Debug.Assert(_toolStrip.ImageList is not null, "The toolbar has a normal or large image list.");
+        _toolStrip.ImageScalingSize = _toolStrip.ImageList.ImageSize;
 
         using (SuspendLayoutScope scope = new(_toolStrip))
         {
