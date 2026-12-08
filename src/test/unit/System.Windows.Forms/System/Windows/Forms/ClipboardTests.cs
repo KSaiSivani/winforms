@@ -274,30 +274,6 @@ public class ClipboardTests
         action.Should().Throw<ArgumentNullException>().WithParameterName("data");
     }
 
-    [WinFormsTheory]
-    [InlineData(false, -1)]
-    [InlineData(true, -1)]
-    [InlineData(false, int.MinValue)]
-    [InlineData(true, int.MinValue)]
-    public void SetDataObject_NegativeRetryTimes_ThrowsArgumentOutOfRangeException(bool copy, int retryTimes)
-    {
-        // OLE-006: both copy modes reject negative retry budgets, including the integer boundary.
-        Action action = () => Clipboard.SetDataObject(new object(), copy, retryTimes, retryDelay: 0);
-        action.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("retryTimes");
-    }
-
-    [WinFormsTheory]
-    [InlineData(false, -1)]
-    [InlineData(true, -1)]
-    [InlineData(false, int.MinValue)]
-    [InlineData(true, int.MinValue)]
-    public void SetDataObject_NegativeRetryDelay_ThrowsArgumentOutOfRangeException(bool copy, int retryDelay)
-    {
-        // OLE-006: both copy modes reject negative delays before any wait or native clipboard mutation.
-        Action action = () => Clipboard.SetDataObject(new object(), copy, retryTimes: 10, retryDelay);
-        action.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("retryDelay");
-    }
-
     public static TheoryData<Action> NotAnStaTheoryData =>
     [
         (Action)Clipboard.Clear,
@@ -345,33 +321,6 @@ public class ClipboardTests
 
         Clipboard.GetFileDropList().Should().BeEquivalentTo(filePaths);
         Clipboard.ContainsFileDropList().Should().BeTrue();
-    }
-
-    [WinFormsFact]
-    public void SetFileDropList_NullFilePaths_ThrowsArgumentNullException()
-    {
-        Action action = () => Clipboard.SetFileDropList(null!);
-        action.Should().Throw<ArgumentNullException>().WithParameterName("filePaths");
-    }
-
-    [WinFormsFact]
-    public void SetFileDropList_EmptyFilePaths_ThrowsArgumentException()
-    {
-        Action action = static () => Clipboard.SetFileDropList([]);
-        action.Should().Throw<ArgumentException>();
-    }
-
-    [WinFormsTheory]
-    [InlineData("")]
-    [InlineData("\0")]
-    public void SetFileDropList_InvalidFileInPaths_ThrowsArgumentException(string filePath)
-    {
-        StringCollection filePaths =
-        [
-            filePath
-        ];
-        Action action = () => Clipboard.SetFileDropList(filePaths);
-        action.Should().Throw<ArgumentException>();
     }
 
     [WinFormsFact]

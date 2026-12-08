@@ -100,6 +100,18 @@ public unsafe class ClipboardCoreTests
         }
     }
 
+    [Theory]
+    [InlineData(-1, 0, "retryTimes")]
+    [InlineData(10, -1, "retryDelay")]
+    public void SetData_NegativeRetryArgument_ThrowsArgumentOutOfRangeException(
+        int retryTimes,
+        int retryDelay,
+        string parameterName)
+    {
+        Action action = () => ClipboardCore.SetData(new DataObject(), copy: true, retryTimes, retryDelay);
+        action.Should().Throw<ArgumentOutOfRangeException>().WithParameterName(parameterName);
+    }
+    
     [Fact]
     public void Clear_ClearsClipboard()
     {
