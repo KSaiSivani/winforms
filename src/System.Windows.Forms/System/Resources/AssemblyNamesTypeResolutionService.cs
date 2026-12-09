@@ -60,11 +60,12 @@ internal class AssemblyNamesTypeResolutionService : ITypeResolutionService
         return result;
     }
 
-    [UnconditionalSuppressMessage("SingleFile", "IL3002", Justification = "Returns null if in a single file")]
     public string GetPathOfAssembly(AssemblyName name)
     {
+        // A bundled assembly has no separate file to load. Preserve an explicit CodeBase
+        // for file-backed assemblies and return an empty string when no path is available.
 #pragma warning disable SYSLIB0044 // Type or member is obsolete. Ref https://github.com/dotnet/winforms/issues/7308
-#pragma warning disable IL3000 // Avoid accessing Assembly file path when publishing as a single file
+#pragma warning disable IL3000
         return name.CodeBase ?? string.Empty;
 #pragma warning restore IL3000
 #pragma warning restore SYSLIB0044
@@ -156,8 +157,11 @@ internal class AssemblyNamesTypeResolutionService : ITypeResolutionService
             throw new ArgumentException(string.Format(SR.InvalidResXNoType, name));
         }
 
-#pragma warning disable IL3000 // Avoid accessing Assembly file path when publishing as a single file
+        // Bundled assemblies have an empty Location. The shared framework path check then fails,
+        // so the resolved type is returned without caching it.
+#pragma warning disable IL3000
         if (result?.Assembly?.Location is { } location)
+#pragma warning restore IL3000
         {
             // Only cache types from the shared framework because they don't need to update.
             // For simplicity, don't cache custom types
@@ -165,7 +169,6 @@ internal class AssemblyNamesTypeResolutionService : ITypeResolutionService
             {
                 _cachedTypes[name] = result;
             }
-#pragma warning restore IL3000
         }
 
         return result;
