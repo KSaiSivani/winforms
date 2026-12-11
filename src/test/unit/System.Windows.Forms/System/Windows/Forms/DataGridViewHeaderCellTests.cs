@@ -395,6 +395,67 @@ public class DataGridViewHeaderCellTests
         Assert.Equal(0, createdCallCount);
     }
 
+    [WinFormsTheory]
+    [BoolData]
+    public void DataGridViewHeaderCell_TopLeftHeaderCell_PaintsWithoutVisibleColumns(bool addHiddenColumn)
+    {
+        using DataGridView control = new();
+        if (addHiddenColumn)
+        {
+            control.Columns.Add(new DataGridViewTextBoxColumn { Visible = false });
+        }
+
+        Rectangle paintedBounds = Rectangle.Empty;
+        control.CellPainting += (sender, e) =>
+        {
+            if (e is { ColumnIndex: -1, RowIndex: -1 })
+            {
+                paintedBounds = e.CellBounds;
+            }
+        };
+
+        using Bitmap bitmap = new(control.Width, control.Height);
+        control.DrawToBitmap(bitmap, new Rectangle(Point.Empty, control.Size));
+
+        Assert.True(control.TopLeftHeaderCell.Displayed);
+        Assert.NotEqual(Rectangle.Empty, paintedBounds);
+        Assert.Equal(control.GetCellDisplayRectangle(-1, -1, cutOverflow: true), paintedBounds);
+    }
+
+    [WinFormsTheory]
+    [BoolData]
+    public void DataGridViewHeaderCell_TopLeftHeaderCell_TracksHeaderVisibilityWithAutoSize(bool toggleColumnHeaders)
+    {
+        using DataGridView control = new() { AutoSize = true };
+        Assert.NotEqual(IntPtr.Zero, control.Handle);
+        DataGridViewHeaderCell header = control.TopLeftHeaderCell;
+        Assert.True(header.Displayed);
+
+        SetHeaderVisibility(false);
+
+        Assert.False(header.Visible);
+        Assert.False(header.Displayed);
+        Assert.Equal(Rectangle.Empty, control.GetCellDisplayRectangle(-1, -1, cutOverflow: true));
+
+        SetHeaderVisibility(true);
+
+        Assert.True(header.Visible);
+        Assert.True(header.Displayed);
+        Assert.NotEqual(Rectangle.Empty, control.GetCellDisplayRectangle(-1, -1, cutOverflow: true));
+
+        void SetHeaderVisibility(bool visible)
+        {
+            if (toggleColumnHeaders)
+            {
+                control.ColumnHeadersVisible = visible;
+            }
+            else
+            {
+                control.RowHeadersVisible = visible;
+            }
+        }
+    }
+
     // Note if we fix this issue
     // https://github.com/dotnet/winforms/issues/6930#issuecomment-1090213559
     // then we will have to edit this test.

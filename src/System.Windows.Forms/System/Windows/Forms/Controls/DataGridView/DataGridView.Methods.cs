@@ -19558,13 +19558,10 @@ public partial class DataGridView
 
         if (_layout.TopLeftHeader.Width > 0 && (clipRect.IntersectsWith(_layout.TopLeftHeader) || _lastHeaderShadow != -1))
         {
-            if (Columns.Count > 0 || Rows.Count > 0)
-            {
-                using Region clipRegion = g.Clip;
-                g.SetClip(_layout.TopLeftHeader);
-                PaintTopLeftHeaderCell(g);
-                g.Clip = clipRegion;
-            }
+            using Region clipRegion = g.Clip;
+            g.SetClip(_layout.TopLeftHeader);
+            PaintTopLeftHeaderCell(g);
+            g.Clip = clipRegion;
         }
 
         if (_layout.ColumnHeadersVisible)

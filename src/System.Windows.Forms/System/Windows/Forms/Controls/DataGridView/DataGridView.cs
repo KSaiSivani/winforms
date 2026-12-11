@@ -1674,14 +1674,11 @@ public partial class DataGridView : Control, ISupportInitialize
                     _dataGridViewState1[State1_ColumnHeadersVisible] = value;
                     _layout.ColumnHeadersVisible = value;
                     DisplayedBandsInfo.EnsureDirtyState();
-                    if (!AutoSize)
-                    {
-                        PerformLayoutPrivate(
-                            useRowShortcut: false,
-                            computeVisibleRows: false,
-                            invalidInAdjustFillingColumns: true,
-                            repositionEditingControl: true);
-                    }
+                    PerformLayoutPrivate(
+                        useRowShortcut: false,
+                        computeVisibleRows: false,
+                        invalidInAdjustFillingColumns: true,
+                        repositionEditingControl: true);
 
                     InvalidateInside();
                     OnColumnHeadersGlobalAutoSize();
@@ -3363,14 +3360,11 @@ public partial class DataGridView : Control, ISupportInitialize
                     _dataGridViewState1[State1_RowHeadersVisible] = value;
                     _layout.RowHeadersVisible = value;
                     DisplayedBandsInfo.EnsureDirtyState();
-                    if (!AutoSize)
-                    {
-                        PerformLayoutPrivate(
-                            useRowShortcut: false,
-                            computeVisibleRows: false,
-                            invalidInAdjustFillingColumns: true,
-                            repositionEditingControl: true);
-                    }
+                    PerformLayoutPrivate(
+                        useRowShortcut: false,
+                        computeVisibleRows: false,
+                        invalidInAdjustFillingColumns: true,
+                        repositionEditingControl: true);
 
                     InvalidateInside();
                     OnRowHeadersGlobalAutoSize(expandingRows: value);
