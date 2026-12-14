@@ -57,6 +57,7 @@ internal sealed class RadioButtonModernAdapter : RadioButtonBaseAdapter
             FlatStyle.Popup => DarkModeAdapterFactory.CreatePopupAdapter(Control),
             _ => DarkModeAdapterFactory.CreateStandardAdapter(Control)
         };
+
     protected override LayoutOptions Layout(PaintEventArgs e)
     {
         LayoutOptions layout = CommonLayout();
@@ -89,9 +90,7 @@ internal sealed class RadioButtonModernAdapter : RadioButtonBaseAdapter
             ? null
             : Control.FlatAppearance.BorderColor;
 
-        Control.RadioGlyphRenderer.NotifyCheckedChanged(
-            Control.Checked,
-            skipUncheckAnimation: !Control.AutoCheck && Control.MouseIsDown);
+        Control.RadioGlyphRenderer.NotifyCheckedChanged(Control.Checked);
         Control.RadioGlyphRenderer.DrawGlyph(
             graphics,
             layout.CheckBounds,
