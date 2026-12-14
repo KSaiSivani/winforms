@@ -57,7 +57,6 @@ internal sealed class RadioButtonModernAdapter : RadioButtonBaseAdapter
             FlatStyle.Popup => DarkModeAdapterFactory.CreatePopupAdapter(Control),
             _ => DarkModeAdapterFactory.CreateStandardAdapter(Control)
         };
-
     protected override LayoutOptions Layout(PaintEventArgs e)
     {
         LayoutOptions layout = CommonLayout();
@@ -84,13 +83,15 @@ internal sealed class RadioButtonModernAdapter : RadioButtonBaseAdapter
 
         LayoutData layout = Layout(e).Layout();
         AdjustFocusRectangle(layout);
-        PaintBackgroundImage(e);
+        PaintBackgroundImage(e, Control.ClientRectangle);
 
         Color? customBorderColor = Control.FlatAppearance.BorderColor.IsEmpty
             ? null
             : Control.FlatAppearance.BorderColor;
 
-        Control.RadioGlyphRenderer.NotifyCheckedChanged(Control.Checked);
+        Control.RadioGlyphRenderer.NotifyCheckedChanged(
+            Control.Checked,
+            skipUncheckAnimation: !Control.AutoCheck && Control.MouseIsDown);
         Control.RadioGlyphRenderer.DrawGlyph(
             graphics,
             layout.CheckBounds,

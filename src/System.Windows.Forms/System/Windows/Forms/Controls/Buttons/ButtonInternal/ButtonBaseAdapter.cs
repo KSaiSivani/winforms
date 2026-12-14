@@ -629,20 +629,12 @@ internal abstract partial class ButtonBaseAdapter
     /// <summary>
     ///  Draws the button's background image.
     /// </summary>
-    internal void PaintBackgroundImage(
-        PaintEventArgs e,
-        Rectangle? clipRectangle = null)
+    internal void PaintBackgroundImage(PaintEventArgs e, Rectangle clipRectangle)
     {
         if (Control.BackgroundImage is null
             || DisplayInformation.HighContrast)
         {
             return;
-        }
-
-        Rectangle imageClip = clipRectangle ?? Control.ClientRectangle;
-        if (clipRectangle is null)
-        {
-            imageClip.Inflate(-ButtonBorderSize, -ButtonBorderSize);
         }
 
         ControlPaint.DrawBackgroundImage(
@@ -651,7 +643,7 @@ internal abstract partial class ButtonBaseAdapter
             Color.Transparent,
             Control.BackgroundImageLayout,
             Control.ClientRectangle,
-            imageClip,
+            clipRectangle,
             Control.DisplayRectangle.Location,
             Control.RightToLeft);
     }

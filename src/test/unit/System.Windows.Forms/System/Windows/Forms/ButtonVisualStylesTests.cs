@@ -5,7 +5,9 @@
 
 using System.ComponentModel;
 using System.Drawing;
+using System.Windows.Forms.ButtonInternal;
 using System.Windows.Forms.Rendering.Button;
+using System.Windows.Forms.Rendering.CheckBox;
 
 namespace System.Windows.Forms.Tests;
 
@@ -14,6 +16,232 @@ namespace System.Windows.Forms.Tests;
 // do not throw. The visuals are verified through the WinformsControlsTest exploratory harness.
 public class ButtonVisualStylesTests
 {
+    [WinFormsTheory]
+    [InlineData(typeof(CheckBox), ContentAlignment.TopLeft, RightToLeft.No, FlatStyle.Standard)]
+    [InlineData(typeof(CheckBox), ContentAlignment.BottomRight, RightToLeft.Yes, FlatStyle.Flat)]
+    [InlineData(typeof(RadioButton), ContentAlignment.BottomLeft, RightToLeft.No, FlatStyle.Popup)]
+    [InlineData(typeof(RadioButton), ContentAlignment.TopRight, RightToLeft.Yes, FlatStyle.System)]
+    public void ToggleSwitch_Image_RespectsAlignment(
+        Type controlType,
+        ContentAlignment imageAlign,
+        RightToLeft rightToLeft,
+        FlatStyle flatStyle)
+    {
+        using Bitmap image = CreateSolidBitmap(new Size(9, 7), Color.Fuchsia);
+        using ButtonBase control = (ButtonBase)Activator.CreateInstance(controlType);
+        if (control is CheckBox checkBox)
+        {
+            checkBox.Appearance = Appearance.ToggleSwitch;
+        }
+        else
+        {
+            ((RadioButton)control).Appearance = Appearance.ToggleSwitch;
+        }
+
+        control.VisualStylesMode = VisualStylesMode.Net11;
+        control.FlatStyle = flatStyle;
+        control.Size = new Size(140, 50);
+        control.Text = string.Empty;
+        control.Image = image;
+        control.ImageAlign = imageAlign;
+        control.RightToLeft = rightToLeft;
+        control.CreateControl();
+        using Bitmap actual = new(control.Width, control.Height);
+        control.DrawToBitmap(actual, control.ClientRectangle);
+
+        ContentAlignment checkAlign = rightToLeft == RightToLeft.Yes
+            ? ContentAlignment.MiddleRight
+            : ContentAlignment.MiddleLeft;
+        Rectangle content = AnimatedToggleSwitchRenderer.GetTextBounds(
+            control,
+            checkAlign,
+            ToggleSwitchMetrics.Create(control));
+        Rectangle imageBounds = FindColorBounds(actual, Color.Fuchsia);
+        ButtonDarkModeAdapter adapter = new(control);
+        ButtonBaseAdapter.LayoutData expectedLayout = adapter.GetLayoutData(content);
+
+        Assert.Equal(image.Size, imageBounds.Size);
+        Assert.Equal(expectedLayout.ImageBounds, imageBounds);
+    }
+
+    [WinFormsTheory]
+    [InlineData(typeof(CheckBox))]
+    [InlineData(typeof(RadioButton))]
+    public void ToggleSwitch_Image_IsIncludedInPreferredSize(Type controlType)
+    {
+        using Bitmap image = CreateSolidBitmap(new Size(120, 60), Color.Fuchsia);
+        using ButtonBase control = (ButtonBase)Activator.CreateInstance(controlType);
+        if (control is CheckBox checkBox)
+        {
+            checkBox.Appearance = Appearance.ToggleSwitch;
+        }
+        else
+        {
+            ((RadioButton)control).Appearance = Appearance.ToggleSwitch;
+        }
+
+        control.VisualStylesMode = VisualStylesMode.Net11;
+        control.Image = image;
+        control.Text = string.Empty;
+        Size preferred = control.GetPreferredSize(Size.Empty);
+        ToggleSwitchMetrics metrics = ToggleSwitchMetrics.Create(control);
+
+        Assert.True(preferred.Width >= metrics.SwitchWidth + image.Width);
+        Assert.True(preferred.Height >= image.Height);
+    }
+
+    [WinFormsTheory]
+    [InlineData(typeof(CheckBox), TextImageRelation.ImageBeforeText, RightToLeft.No)]
+    [InlineData(typeof(CheckBox), TextImageRelation.TextBeforeImage, RightToLeft.Yes)]
+    [InlineData(typeof(CheckBox), TextImageRelation.ImageAboveText, RightToLeft.No)]
+    [InlineData(typeof(CheckBox), TextImageRelation.TextAboveImage, RightToLeft.No)]
+    [InlineData(typeof(RadioButton), TextImageRelation.TextBeforeImage, RightToLeft.No)]
+    [InlineData(typeof(RadioButton), TextImageRelation.ImageBeforeText, RightToLeft.Yes)]
+    [InlineData(typeof(RadioButton), TextImageRelation.ImageAboveText, RightToLeft.No)]
+    [InlineData(typeof(RadioButton), TextImageRelation.TextAboveImage, RightToLeft.No)]
+    public void ToggleSwitch_ImageAndText_RespectRelation(
+        Type controlType,
+        TextImageRelation relation,
+        RightToLeft rightToLeft)
+    {
+        using Bitmap image = CreateSolidBitmap(new Size(12, 8), Color.Fuchsia);
+        using ButtonBase control = (ButtonBase)Activator.CreateInstance(controlType);
+        if (control is CheckBox checkBox)
+        {
+            checkBox.Appearance = Appearance.ToggleSwitch;
+        }
+        else
+        {
+            ((RadioButton)control).Appearance = Appearance.ToggleSwitch;
+        }
+
+        control.VisualStylesMode = VisualStylesMode.Net11;
+        control.Size = new Size(200, 80);
+        control.BackColor = Color.White;
+        control.ForeColor = Color.Red;
+        control.Text = "MMMM";
+        control.TextAlign = ContentAlignment.MiddleCenter;
+        control.Image = image;
+        control.TextImageRelation = relation;
+        control.RightToLeft = rightToLeft;
+        control.CreateControl();
+        using Bitmap actual = new(control.Width, control.Height);
+        control.DrawToBitmap(actual, control.ClientRectangle);
+
+        Rectangle imageBounds = FindColorBounds(actual, Color.Fuchsia);
+        Rectangle textBounds = FindColorBounds(actual, Color.Red);
+        Assert.False(imageBounds.IsEmpty);
+        Assert.False(textBounds.IsEmpty);
+        if (relation is TextImageRelation.ImageAboveText)
+        {
+            Assert.True(imageBounds.Bottom <= textBounds.Top);
+        }
+        else if (relation is TextImageRelation.TextAboveImage)
+        {
+            Assert.True(textBounds.Bottom <= imageBounds.Top);
+        }
+        else if ((relation == TextImageRelation.ImageBeforeText) != (rightToLeft == RightToLeft.Yes))
+        {
+            Assert.True(imageBounds.Right <= textBounds.Left);
+        }
+        else
+        {
+            Assert.True(textBounds.Right <= imageBounds.Left);
+        }
+    }
+
+    [WinFormsTheory]
+    [InlineData(typeof(CheckBox), Appearance.Normal, ContentAlignment.MiddleCenter, KnownColor.Green)]
+    [InlineData(typeof(RadioButton), Appearance.Normal, ContentAlignment.BottomRight, KnownColor.Blue)]
+    [InlineData(typeof(CheckBox), Appearance.ToggleSwitch, ContentAlignment.BottomRight, KnownColor.Blue)]
+    [InlineData(typeof(RadioButton), Appearance.ToggleSwitch, ContentAlignment.MiddleCenter, KnownColor.Green)]
+    public void CheckableControl_OversizedImage_RespectsAlignmentInNet11AndClassic(
+        Type controlType,
+        Appearance appearance,
+        ContentAlignment imageAlign,
+        KnownColor expectedColor)
+    {
+        using Bitmap image = new(360, 240);
+        image.SetResolution(150, 150);
+        using (Graphics graphics = Graphics.FromImage(image))
+        {
+            int bandHeight = image.Height / 3;
+            graphics.Clear(Color.Red);
+            graphics.FillRectangle(Brushes.Green, 0, bandHeight, image.Width, bandHeight);
+            graphics.FillRectangle(Brushes.Blue, 0, bandHeight * 2, image.Width, bandHeight);
+        }
+
+        using var control = (ButtonBase)Activator.CreateInstance(controlType);
+        control.VisualStylesMode = VisualStylesMode.Net11;
+        control.Size = new Size(126, 30);
+        control.Image = image;
+        control.ImageAlign = imageAlign;
+        if (control is CheckBox checkBox)
+        {
+            checkBox.Appearance = appearance;
+        }
+        else
+        {
+            ((RadioButton)control).Appearance = appearance;
+        }
+
+        control.CreateControl();
+
+        using Bitmap actual = new(control.Width, control.Height);
+        actual.SetResolution(96, 96);
+        using Graphics target = Graphics.FromImage(actual);
+        if (appearance == Appearance.ToggleSwitch)
+        {
+            using AnimatedToggleSwitchRenderer renderer = new(control, ModernCheckBoxStyle.Rounded);
+            renderer.RenderControl(target);
+        }
+        else
+        {
+            using PaintEventArgs paintEventArgs = new(target, control.ClientRectangle);
+            control.Adapter.Paint(paintEventArgs);
+        }
+
+        Point sample = new(control.Width * 3 / 4, control.Height / 2);
+        int expected = Color.FromKnownColor(expectedColor).ToArgb();
+        Assert.Equal(expected, actual.GetPixel(sample.X, sample.Y).ToArgb());
+
+        control.VisualStylesMode = VisualStylesMode.Classic;
+        using Bitmap classic = new(control.Width, control.Height);
+        classic.SetResolution(96, 96);
+        using Graphics classicTarget = Graphics.FromImage(classic);
+        using PaintEventArgs classicPaintEventArgs = new(classicTarget, control.ClientRectangle);
+        control.Adapter.Paint(classicPaintEventArgs);
+
+        Assert.Equal(expected, classic.GetPixel(sample.X, sample.Y).ToArgb());
+    }
+
+    [WinFormsTheory]
+    [InlineData(typeof(CheckBox))]
+    [InlineData(typeof(RadioButton))]
+    public void ModernGlyphControl_OversizedImage_DoesNotCoverGlyph(Type controlType)
+    {
+        using Bitmap image = CreateSolidBitmap(new Size(300, 100), Color.Fuchsia);
+        using ButtonBase control = (ButtonBase)Activator.CreateInstance(controlType);
+        control.VisualStylesMode = VisualStylesMode.Net11;
+        control.Size = new Size(126, 30);
+        control.Text = string.Empty;
+        control.Image = image;
+        control.ImageAlign = ContentAlignment.MiddleRight;
+        control.CreateControl();
+
+        CheckableControlBaseAdapter adapter = control is CheckBox checkBox
+            ? new CheckBoxModernAdapter(checkBox, FlatStyle.Standard)
+            : new RadioButtonModernAdapter((RadioButton)control, FlatStyle.Standard);
+        ButtonBaseAdapter.LayoutOptions options = adapter.CommonLayout();
+        options.CheckPaddingSize = control.LogicalToDeviceUnits(2);
+        options.CheckSize = Math.Max(control.LogicalToDeviceUnits(13), (int)(control.Font.Height * 0.9f));
+        Rectangle glyph = options.Layout().CheckBounds;
+        using Bitmap actual = new(control.Width, control.Height);
+        control.DrawToBitmap(actual, control.ClientRectangle);
+
+        Assert.NotEqual(Color.Fuchsia.ToArgb(), actual.GetPixel(glyph.Left + (glyph.Width / 2), glyph.Top + (glyph.Height / 2)).ToArgb());
+    }
+
     [WinFormsTheory]
     [InlineData(FlatStyle.Standard)]
     [InlineData(FlatStyle.Flat)]
@@ -957,6 +1185,34 @@ public class ButtonVisualStylesTests
             new Rectangle(Point.Empty, control.Size));
 
         Assert.False(FindColorBounds(actual, Color.Fuchsia).IsEmpty);
+    }
+
+    [WinFormsTheory]
+    [InlineData(typeof(CheckBox), ImageLayout.Tile)]
+    [InlineData(typeof(CheckBox), ImageLayout.Stretch)]
+    [InlineData(typeof(RadioButton), ImageLayout.Tile)]
+    [InlineData(typeof(RadioButton), ImageLayout.Stretch)]
+    public void ModernGlyphControl_AutoSize_BackgroundImageFillsClientRectangle(Type controlType, ImageLayout imageLayout)
+    {
+        if (SystemInformation.HighContrast)
+        {
+            return;
+        }
+
+        using Bitmap backgroundImage = CreateSolidBitmap(new Size(9, 7), Color.Fuchsia);
+        using Form form = new() { VisualStylesMode = VisualStylesMode.Net11 };
+        using var control = (ButtonBase)Activator.CreateInstance(controlType);
+        control.AutoSize = true;
+        control.Text = "Autosized";
+        control.BackColor = Color.White;
+        control.BackgroundImage = backgroundImage;
+        control.BackgroundImageLayout = imageLayout;
+        form.Controls.Add(control);
+        using Bitmap actual = new(control.Width, control.Height);
+
+        control.DrawToBitmap(actual, control.ClientRectangle);
+
+        Assert.Equal(control.ClientRectangle, FindColorBounds(actual, Color.Fuchsia));
     }
 
     [WinFormsTheory]
