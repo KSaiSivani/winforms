@@ -6,7 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
-using Windows.Win32;
+using System.Windows.Forms;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 
@@ -27,7 +27,7 @@ public partial class GraphicsTests
             Assert.NotEqual(IntPtr.Zero, hdc);
 
             using Graphics graphicsCopy = Graphics.FromHdc(hdc);
-            VerifyGraphics(graphicsCopy, graphicsCopy.VisibleClipBounds);
+            VerifyGraphics(graphicsCopy, new Rectangle(Point.Empty, bitmap.Size));
         }
         finally
         {
@@ -205,28 +205,38 @@ public partial class GraphicsTests
         AssertExtensions.Throws<ArgumentException>(null, () => graphics.ReleaseHdcInternal(IntPtr.Zero));
     }
 
-    public static IEnumerable<object[]> Hwnd_TestData()
-    {
-        yield return new object[] { (nint)0 };
-        yield return new object[] { (nint)PInvokeCore.GetForegroundWindow() };
-    }
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(100)]
+    public void FromHwnd_ValidHwnd_ReturnsExpected(int? windowSize)
+        => VerifyGraphicsFromHwnd(Graphics.FromHwnd, windowSize);
 
     [Theory]
-    [MemberData(nameof(Hwnd_TestData))]
-    public void FromHwnd_ValidHwnd_ReturnsExpected(nint hwnd)
-    {
-        using Graphics graphics = Graphics.FromHwnd(hwnd);
-        Rectangle expected = Helpers.GetHWndRect((HWND)hwnd);
-        VerifyGraphics(graphics, expected);
-    }
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(100)]
+    public void FromHwndInternal_ValidHwnd_ReturnsExpected(int? windowSize)
+        => VerifyGraphicsFromHwnd(Graphics.FromHwndInternal, windowSize);
 
-    [Theory]
-    [MemberData(nameof(Hwnd_TestData))]
-    public void FromHwndInternal_ValidHwnd_ReturnsExpected(nint hwnd)
+    private static void VerifyGraphicsFromHwnd(Func<IntPtr, Graphics> createGraphics, int? windowSize)
     {
-        using Graphics graphics = Graphics.FromHwnd(hwnd);
-        Rectangle expected = Helpers.GetHWndRect((HWND)hwnd);
-        VerifyGraphics(graphics, expected);
+        // A test-owned window keeps its bounds and lifetime independent of the foreground window.
+        NativeWindow window = new();
+        if (windowSize is int size)
+        {
+            window.CreateHandle(new CreateParams { Width = size, Height = size });
+        }
+
+        try
+        {
+            using Graphics graphics = createGraphics(window.Handle);
+            VerifyGraphics(graphics, Helpers.GetHWndRect((HWND)window.Handle));
+        }
+        finally
+        {
+            window.DestroyHandle();
+        }
     }
 
     [Fact]
@@ -2807,7 +2817,7 @@ public partial class GraphicsTests
         Assert.Equal(96, graphics.DpiY);
         Assert.Equal(InterpolationMode.Bilinear, graphics.InterpolationMode);
         Assert.False(graphics.IsClipEmpty);
-        Assert.False(graphics.IsVisibleClipEmpty);
+        Assert.Equal(expectedVisibleClipBounds.IsEmpty, graphics.IsVisibleClipEmpty);
         Assert.Equal(1, graphics.PageScale);
         Assert.Equal(GraphicsUnit.Display, graphics.PageUnit);
         Assert.Equal(PixelOffsetMode.Default, graphics.PixelOffsetMode);
@@ -2816,7 +2826,14 @@ public partial class GraphicsTests
         Assert.Equal(4, graphics.TextContrast);
         Assert.Equal(TextRenderingHint.SystemDefault, graphics.TextRenderingHint);
         Assert.Equal(new Matrix(), graphics.Transform);
-        Assert.Equal(expectedVisibleClipBounds, graphics.VisibleClipBounds);
+        if (expectedVisibleClipBounds.IsEmpty)
+        {
+            Assert.True(graphics.VisibleClipBounds.IsEmpty);
+        }
+        else
+        {
+            Assert.Equal(expectedVisibleClipBounds, graphics.VisibleClipBounds);
+        }
     }
 
     [Fact]
