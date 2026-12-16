@@ -14,6 +14,9 @@ public partial class ToolStripTextBox
         public ToolStripTextBoxControlAccessibleObject(TextBox toolStripHostedControl) : base(toolStripHostedControl)
         { }
 
+        public override AccessibleRole Role
+            => this.GetOwnerAccessibleRole(Owner?.IsHandleCreated == true ? AccessibleRole.Text : AccessibleRole.None);
+
         internal override VARIANT GetPropertyValue(UIA_PROPERTY_ID propertyID)
             => propertyID switch
             {

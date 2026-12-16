@@ -108,6 +108,23 @@ public class ToolStripTextBox_ToolStripTextBoxControlAccessibleObjectTests
         Assert.Equal(createControl, toolStripTextBoxControl.IsHandleCreated);
     }
 
+    [WinFormsFact]
+    public void ToolStripTextBoxControlAccessibleObject_Default_Role_IgnoresNativeClientRole()
+    {
+        using Control control = new();
+        using ToolStripTextBox toolStripTextBox = new();
+        TextBox textBox = toolStripTextBox.TextBox;
+        textBox.CreateControl();
+        control.CreateControl();
+
+        // Simulate Windows providing the generic client role for the hosted edit control.
+        var accessibleObject = (ControlAccessibleObject)textBox.AccessibilityObject;
+        Assert.Equal(AccessibleRole.Client, control.AccessibilityObject.Role);
+        accessibleObject.Handle = control.Handle;
+
+        Assert.Equal(AccessibleRole.Text, toolStripTextBox.AccessibilityObject.Role);
+    }
+
     public static IEnumerable<object[]> ToolStripTextBoxControlAccessibleObject_GetPropertyValue_ControlType_IsExpected_ForCustomRole_TestData()
     {
         Array roles = Enum.GetValues(typeof(AccessibleRole));
