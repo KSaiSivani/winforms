@@ -225,6 +225,39 @@ public class ToolStripPanelTests
     [WinFormsTheory]
     [InlineData(DockStyle.Top)]
     [InlineData(DockStyle.Left)]
+    public void ToolStripPanel_Layout_MaximumSizeChangedWhileCompacted_RepositionsFollowingToolStrip(DockStyle dock)
+    {
+        Size originalClientSize = new(700, 700);
+        using Form form = new() { ClientSize = originalClientSize, ShowInTaskbar = false };
+        using ToolStripPanel panel = new() { Dock = dock };
+        bool horizontal = dock == DockStyle.Top;
+        Size stripSize = horizontal ? new Size(200, 30) : new Size(30, 200);
+        using ToolStrip first = new() { AutoSize = false, Size = stripSize };
+        using ToolStrip second = new() { AutoSize = false, Size = stripSize };
+        form.Controls.Add(panel);
+        form.Show();
+        panel.Join(first, horizontal ? new Point(20, 0) : new Point(0, 20));
+        panel.Join(second, horizontal ? new Point(350, 0) : new Point(0, 350));
+        Assert.Single(panel.Rows);
+        int originalGap = horizontal ? second.Left - first.Right : second.Top - first.Bottom;
+        Assert.True(originalGap > 0);
+
+        const int MaximumLength = 100;
+        form.ClientSize = new Size(135, 135);
+        Assert.True((horizontal ? first.Width : first.Height) < MaximumLength);
+        first.MaximumSize = horizontal
+            ? new Size(MaximumLength, first.Height)
+            : new Size(first.Width, MaximumLength);
+
+        form.ClientSize = originalClientSize;
+
+        Assert.Equal(MaximumLength, horizontal ? first.Width : first.Height);
+        Assert.Equal(originalGap, horizontal ? second.Left - first.Right : second.Top - first.Bottom);
+    }
+
+    [WinFormsTheory]
+    [InlineData(DockStyle.Top)]
+    [InlineData(DockStyle.Left)]
     public void ToolStripPanel_MoveRejectedInConstrainedRow_PreservesPositions(DockStyle dock)
     {
         Size originalClientSize = new(600, 600);
@@ -667,6 +700,102 @@ public class ToolStripPanelTests
         var exception = Record.Exception(() => toolStripContainer.TopToolStripPanel.Controls.Add(toolStrip2));
 
         Assert.Null(exception);
+    }
+
+    [WinFormsTheory]
+    [InlineData(typeof(ToolStripDropDown))]
+    [InlineData(typeof(ToolStripDropDownMenu))]
+    [InlineData(typeof(ContextMenuStrip))]
+    public void ToolStripPanel_Controls_AddDropDown_ThrowsArgumentException(Type dropDownType)
+    {
+        using ToolStripPanel panel = new();
+        using ToolStripDropDown dropDown = (ToolStripDropDown)Activator.CreateInstance(dropDownType);
+        dropDown.TopLevel = false;
+
+        ArgumentException exception = Assert.Throws<ArgumentException>("value", () => panel.Controls.Add(dropDown));
+
+        Assert.StartsWith(SR.ToolStripDropDownsCantBeRafted, exception.Message);
+        Assert.Empty(panel.Controls);
+        Assert.Empty(panel.Rows);
+        Assert.Null(dropDown.Parent);
+        Assert.False(panel.IsHandleCreated);
+        Assert.False(dropDown.IsHandleCreated);
+
+        using ToolStrip toolStrip = new();
+        panel.Controls.Add(toolStrip);
+
+        Assert.Same(toolStrip, Assert.Single(panel.Controls));
+        Assert.Same(toolStrip, Assert.Single(Assert.Single(panel.Rows).Controls));
+        Assert.False(panel.IsHandleCreated);
+        Assert.False(toolStrip.IsHandleCreated);
+    }
+
+    [WinFormsFact]
+    public void ToolStripPanel_Controls_AddTopLevelDropDown_ThrowsArgumentException()
+    {
+        using ToolStripPanel panel = new();
+        using ToolStripDropDown dropDown = new();
+
+        ArgumentException exception = Assert.Throws<ArgumentException>(() => panel.Controls.Add(dropDown));
+
+        Assert.Equal(SR.TopLevelControlAdd, exception.Message);
+        Assert.Null(exception.ParamName);
+        Assert.Empty(panel.Controls);
+        Assert.Empty(panel.Rows);
+        Assert.Null(dropDown.Parent);
+        Assert.False(panel.IsHandleCreated);
+        Assert.False(dropDown.IsHandleCreated);
+    }
+
+    [WinFormsFact]
+    public void ToolStripPanel_Controls_AddDropDownWithParent_PreservesCollections()
+    {
+        using ToolStripPanel panel = new();
+        using ToolStrip toolStrip = new();
+        panel.Controls.Add(toolStrip);
+        ToolStripPanelRow row = Assert.Single(panel.Rows);
+
+        using Panel originalParent = new();
+        using ToolStripDropDown dropDown = new() { TopLevel = false };
+        originalParent.Controls.Add(dropDown);
+
+        Assert.Throws<ArgumentException>("value", () => panel.Controls.Add(dropDown));
+
+        Assert.Same(originalParent, dropDown.Parent);
+        Assert.Same(dropDown, Assert.Single(originalParent.Controls));
+        Assert.Same(toolStrip, Assert.Single(panel.Controls));
+        Assert.Same(row, Assert.Single(panel.Rows));
+        Assert.Same(toolStrip, Assert.Single(row.Controls));
+        Assert.False(panel.IsHandleCreated);
+        Assert.False(toolStrip.IsHandleCreated);
+        Assert.False(originalParent.IsHandleCreated);
+        Assert.False(dropDown.IsHandleCreated);
+    }
+
+    [WinFormsFact]
+    public void ToolStripPanel_Join_DropDown_ThrowsArgumentException()
+    {
+        using ToolStripPanel panel = new();
+        using ToolStripDropDown dropDown = new() { TopLevel = false };
+
+        Assert.Throws<ArgumentException>("value", () => panel.Join(dropDown));
+        Assert.Throws<ArgumentException>("value", () => panel.Join(dropDown, 0));
+        Assert.Throws<ArgumentException>("value", () => panel.Join(dropDown, 0, 0));
+        Assert.Throws<ArgumentException>("value", () => panel.Join(dropDown, Point.Empty));
+
+        Assert.Empty(panel.Controls);
+        Assert.Empty(panel.Rows);
+        Assert.Null(dropDown.Parent);
+        Assert.False(panel.IsHandleCreated);
+        Assert.False(dropDown.IsHandleCreated);
+
+        using ToolStrip toolStrip = new();
+        panel.Join(toolStrip);
+
+        Assert.Same(toolStrip, Assert.Single(panel.Controls));
+        Assert.Same(toolStrip, Assert.Single(Assert.Single(panel.Rows).Controls));
+        Assert.False(panel.IsHandleCreated);
+        Assert.False(toolStrip.IsHandleCreated);
     }
 
     private class SubToolStripPanel : ToolStripPanel
