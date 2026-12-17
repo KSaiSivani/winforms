@@ -125,6 +125,34 @@ public class ToolStripTextBox_ToolStripTextBoxControlAccessibleObjectTests
         Assert.Equal(AccessibleRole.Text, toolStripTextBox.AccessibilityObject.Role);
     }
 
+    [WinFormsTheory]
+    [InlineData(AccessibleRole.Default, AccessibleRole.Text)]
+    [InlineData(AccessibleRole.PushButton, AccessibleRole.PushButton)]
+    public void ToolStripTextBoxControlAccessibleObject_Role_IsPreservedAfterHandleRecreation(
+        AccessibleRole role, AccessibleRole expectedRole)
+    {
+        using ToolStripTextBox toolStripTextBox = new() { AccessibleRole = role };
+        TextBox textBox = toolStripTextBox.TextBox;
+        textBox.CreateControl();
+        Assert.True(textBox.IsHandleCreated);
+
+        AccessibleObject accessibleObject = toolStripTextBox.AccessibilityObject;
+        Assert.Equal(expectedRole, accessibleObject.Role);
+
+        int handleDestroyedCount = 0;
+        int handleCreatedCount = 0;
+        textBox.HandleDestroyed += (_, _) => handleDestroyedCount++;
+        textBox.HandleCreated += (_, _) => handleCreatedCount++;
+
+        textBox.HideSelection = !textBox.HideSelection;
+
+        Assert.Equal(1, handleDestroyedCount);
+        Assert.Equal(1, handleCreatedCount);
+        Assert.True(textBox.IsHandleCreated);
+        Assert.Equal(expectedRole, accessibleObject.Role);
+        Assert.Same(accessibleObject, toolStripTextBox.AccessibilityObject);
+    }
+
     public static IEnumerable<object[]> ToolStripTextBoxControlAccessibleObject_GetPropertyValue_ControlType_IsExpected_ForCustomRole_TestData()
     {
         Array roles = Enum.GetValues(typeof(AccessibleRole));
