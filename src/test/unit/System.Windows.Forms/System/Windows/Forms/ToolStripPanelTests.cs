@@ -227,29 +227,28 @@ public class ToolStripPanelTests
     [InlineData(DockStyle.Left)]
     public void ToolStripPanel_Layout_MaximumSizeChangedWhileCompacted_RepositionsFollowingToolStrip(DockStyle dock)
     {
-        Size originalClientSize = new(700, 700);
-        using Form form = new() { ClientSize = originalClientSize, ShowInTaskbar = false };
-        using ToolStripPanel panel = new() { Dock = dock };
+        Size originalSize = new(700, 700);
+        using ToolStripPanel panel = new() { Dock = dock, Size = originalSize };
         bool horizontal = dock == DockStyle.Top;
         Size stripSize = horizontal ? new Size(200, 30) : new Size(30, 200);
-        using ToolStrip first = new() { AutoSize = false, Size = stripSize };
-        using ToolStrip second = new() { AutoSize = false, Size = stripSize };
-        form.Controls.Add(panel);
-        form.Show();
+        Size minimumSize = horizontal ? new Size(50, 30) : new Size(30, 50);
+        using ToolStrip first = new() { AutoSize = false, Size = stripSize, MinimumSize = minimumSize };
+        using ToolStrip second = new() { AutoSize = false, Size = stripSize, MinimumSize = minimumSize };
         panel.Join(first, horizontal ? new Point(20, 0) : new Point(0, 20));
         panel.Join(second, horizontal ? new Point(350, 0) : new Point(0, 350));
         Assert.Single(panel.Rows);
+        Assert.Equal(stripSize, first.Size);
         int originalGap = horizontal ? second.Left - first.Right : second.Top - first.Bottom;
         Assert.True(originalGap > 0);
 
         const int MaximumLength = 100;
-        form.ClientSize = new Size(135, 135);
+        panel.Size = new Size(135, 135);
         Assert.True((horizontal ? first.Width : first.Height) < MaximumLength);
         first.MaximumSize = horizontal
             ? new Size(MaximumLength, first.Height)
             : new Size(first.Width, MaximumLength);
 
-        form.ClientSize = originalClientSize;
+        panel.Size = originalSize;
 
         Assert.Equal(MaximumLength, horizontal ? first.Width : first.Height);
         Assert.Equal(originalGap, horizontal ? second.Left - first.Right : second.Top - first.Bottom);
