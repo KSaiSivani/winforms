@@ -744,7 +744,6 @@ public partial class ToolStripPanelRow : Component, IArrangedElement
 
     internal void JoinRow(ToolStrip toolStripToDrag, Point locationToDrag)
     {
-        ClearUnconstrainedMargins();
         RowManager.JoinRow(toolStripToDrag, locationToDrag);
     }
 
