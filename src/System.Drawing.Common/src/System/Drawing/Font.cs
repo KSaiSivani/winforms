@@ -470,9 +470,9 @@ public sealed unsafe class Font : MarshalByRefObject, ICloneable, IDisposable, I
     }
 
     /// <summary>
-    ///  Constructor to initialize fields from an existing native GDI+ object reference. Used by ToLogFont.
+    ///  Initializes fields from an existing native GDI+ font.
     /// </summary>
-    private Font(GpFont* nativeFont, byte gdiCharSet, bool gdiVerticalFont)
+    private Font(GpFont* nativeFont, byte gdiCharSet, bool gdiVerticalFont, FontFamily? sourceFamily = null)
     {
         Debug.Assert(_nativeFont is null, "GDI+ native font already initialized, this will generate a handle leak");
         Debug.Assert(nativeFont is not null, "nativeFont is null");
@@ -481,14 +481,22 @@ public sealed unsafe class Font : MarshalByRefObject, ICloneable, IDisposable, I
         GraphicsUnit unit;
         float size;
         FontStyle style;
-        GpFontFamily* family;
         PInvokeGdiPlus.GdipGetFontUnit(_nativeFont, (Unit*)&unit).ThrowIfFailed();
         PInvokeGdiPlus.GdipGetFontSize(_nativeFont, &size).ThrowIfFailed();
         PInvokeGdiPlus.GdipGetFontStyle(_nativeFont, (int*)&style).ThrowIfFailed();
-        PInvokeGdiPlus.GdipGetFamily(_nativeFont, &family).ThrowIfFailed();
 
-        // Fonts from native HFONTs are always from the installed font collection.
-        SetFontFamily(new FontFamily(family, fromInstalledFontCollection: true));
+        if (sourceFamily is not null && sourceFamily.NativeFamily is not null)
+        {
+            // GdipGetFamily can resolve a generic family to its installed equivalent, changing its identity.
+            _fontFamily = sourceFamily.Clone();
+        }
+        else
+        {
+            GpFontFamily* family;
+            PInvokeGdiPlus.GdipGetFamily(_nativeFont, &family).ThrowIfFailed();
+            SetFontFamily(new FontFamily(family, fromInstalledFontCollection: true));
+        }
+
         Initialize(_fontFamily, size, style, unit, gdiCharSet, gdiVerticalFont);
     }
 
@@ -676,8 +684,13 @@ public sealed unsafe class Font : MarshalByRefObject, ICloneable, IDisposable, I
     {
         GpFont* font;
         PInvokeGdiPlus.GdipCloneFont(_nativeFont, &font).ThrowIfFailed();
+        Font clone = new(font, _gdiCharSet, _gdiVerticalFont, _fontFamily)
+        {
+            _originalFontName = _originalFontName
+        };
+
         GC.KeepAlive(this);
-        return new Font(font, _gdiCharSet, _gdiVerticalFont);
+        return clone;
     }
 
     private void SetFontFamily(FontFamily family)

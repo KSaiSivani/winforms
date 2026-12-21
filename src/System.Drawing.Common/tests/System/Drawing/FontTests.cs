@@ -393,7 +393,7 @@ public class FontTests
     {
         using FontFamily family = FontFamily.GenericSansSerif;
         using Font font = new(family, 10, FontStyle.Bold, GraphicsUnit.Inch, 10, gdiVerticalFont: true);
-        Font clone = Assert.IsType<Font>(font.Clone());
+        using Font clone = Assert.IsType<Font>(font.Clone());
         Assert.NotSame(font, clone);
 
         Assert.Equal(font.Name, clone.FontFamily.Name);
@@ -402,6 +402,36 @@ public class FontTests
         Assert.Equal(font.Unit, clone.Unit);
         Assert.Equal(font.GdiCharSet, clone.GdiCharSet);
         Assert.Equal(font.GdiVerticalFont, clone.GdiVerticalFont);
+    }
+
+    [Fact]
+    public void Clone_MissingFontFamily_PreservesFallback()
+    {
+        const string MissingFamilyName = "WinForms-NoSuchFont-8821";
+        using Font font = new(MissingFamilyName, 2.5f);
+        using FontFamily fallback = FontFamily.GenericSansSerif;
+        using Font clone = Assert.IsType<Font>(font.Clone());
+
+        Assert.Equal(fallback, font.FontFamily);
+        Assert.Equal(font, clone);
+        Assert.Equal(MissingFamilyName, clone.OriginalFontName);
+    }
+
+    [Fact]
+    public void Clone_PrivateFontFamily_RemainsUsableAfterSourceFamilyDisposal()
+    {
+        using PrivateFontCollection collection = new();
+        collection.AddFontFile(Helpers.GetTestFontPath("CodeNewRoman.otf"));
+        using FontFamily family = new("Code New Roman", collection);
+        using Font font = new(family, 10);
+        using FontFamily sourceFamily = font.FontFamily;
+        using Font clone = Assert.IsType<Font>(font.Clone());
+        using FontFamily cloneFamily = clone.FontFamily;
+
+        Assert.Equal(font, clone);
+
+        sourceFamily.Dispose();
+        Assert.Equal(family.Name, clone.Name);
     }
 
     [Fact]
@@ -420,7 +450,7 @@ public class FontTests
         Font font = new(family, 10, FontStyle.Bold, GraphicsUnit.Inch, 10, gdiVerticalFont: true);
 
         yield return new object[] { font, font, true };
-        yield return new object[] { font.Clone(), new Font(family, 10, FontStyle.Bold, GraphicsUnit.Inch, 10, gdiVerticalFont: true), false };
+        yield return new object[] { font.Clone(), new Font(family, 10, FontStyle.Bold, GraphicsUnit.Inch, 10, gdiVerticalFont: true), true };
         yield return new object[] { font.Clone(), new Font(family, 9, FontStyle.Bold, GraphicsUnit.Inch, 10, gdiVerticalFont: true), false };
         yield return new object[] { font.Clone(), new Font(family, 10, FontStyle.Italic, GraphicsUnit.Millimeter, 10, gdiVerticalFont: true), false };
         yield return new object[] { font.Clone(), new Font(family, 10, FontStyle.Bold, GraphicsUnit.Inch, 9, gdiVerticalFont: true), false };
