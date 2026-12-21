@@ -1,830 +1,434 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.ComponentModel;
-using System.Reflection.Metadata;
-using System.Runtime.InteropServices.ComTypes;
+using System.Drawing;
+using System.Runtime.Serialization;
 using System.Text;
+using Windows.Win32.System.Com;
 using Windows.Win32.System.Memory;
 using Windows.Win32.UI.Shell;
-using Com = Windows.Win32.System.Com;
+using ComTypes = System.Runtime.InteropServices.ComTypes;
 
 namespace System.Private.Windows.Ole;
 
 internal unsafe partial class Composition<TOleServices, TNrbfSerializer, TDataFormat>
 {
-    /// <summary>
-    ///  Maps native pointer <see cref="Com.IDataObject"/> to <see cref="IDataObject"/>.
-    /// </summary>
-    /// <remarks>
-    ///  <para>
-    ///   <b>IMPORTANT:</b> This code is shared between WinForms and WPF via the System.Private.Windows.Core assembly.
-    ///   Changes to this class and related OLE/clipboard code affect both UI stacks. When modifying this code,
-    ///   consider the impact on WPF and ensure appropriate test coverage for both frameworks.
-    ///  </para>
-    ///  <para>
-    ///   For more information about the shared infrastructure and contributor guidance, see:
-    ///   <c>docs/shared-wpf-infrastructure.md</c>
-    ///  </para>
-    /// </remarks>
-    private sealed unsafe class NativeToManagedAdapter : IDataObjectInternal, Com.IDataObject.Interface
-    {
-        public bool SupportsTypedData => true;
-
-        private readonly AgileComPointer<Com.IDataObject> _nativeDataObject;
-
-        public NativeToManagedAdapter(Com.IDataObject* dataObject)
-        {
-#if DEBUG
-            _nativeDataObject = new(dataObject, takeOwnership: true, trackDisposal: false);
-#else
-            _nativeDataObject = new(dataObject, takeOwnership: true);
+#if NET
+    // Workaround SA1001 white space warnings.
+    private sealed partial class ManagedToNativeAdapter : IManagedWrapper<IDataObject> { }
 #endif
-        }
 
-        #region Com.IDataObject.Interface
+    /// <summary>
+    ///  Maps <see cref="IDataObject"/> to <see cref="IDataObject.Interface"/>.
+    /// </summary>
+    private sealed unsafe partial class ManagedToNativeAdapter : IDataObject.Interface
+    {
+        private const int DATA_S_SAMEFORMATETC = 0x00040130;
 
-        public HRESULT DAdvise(Com.FORMATETC* pformatetc, uint advf, Com.IAdviseSink* pAdvSink, uint* pdwConnection)
+        private readonly IDataObjectInternal _dataObject;
+
+        public ManagedToNativeAdapter(IDataObjectInternal dataObject)
         {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->DAdvise(pformatetc, advf, pAdvSink, pdwConnection);
+            _dataObject = dataObject;
         }
-
-        public HRESULT DUnadvise(uint dwConnection)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->DUnadvise(dwConnection);
-        }
-
-        public HRESULT EnumDAdvise(Com.IEnumSTATDATA** ppenumAdvise)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->EnumDAdvise(ppenumAdvise);
-        }
-
-        public HRESULT EnumFormatEtc(uint dwDirection, Com.IEnumFORMATETC** ppenumFormatEtc)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->EnumFormatEtc(dwDirection, ppenumFormatEtc);
-        }
-
-        public HRESULT GetData(Com.FORMATETC* pformatetcIn, Com.STGMEDIUM* pmedium)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->GetData(pformatetcIn, pmedium);
-        }
-
-        public HRESULT GetDataHere(Com.FORMATETC* pformatetc, Com.STGMEDIUM* pmedium)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->GetDataHere(pformatetc, pmedium);
-        }
-
-        public HRESULT QueryGetData(Com.FORMATETC* pformatetc)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->QueryGetData(pformatetc);
-        }
-
-        public HRESULT GetCanonicalFormatEtc(Com.FORMATETC* pformatectIn, Com.FORMATETC* pformatetcOut)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->GetCanonicalFormatEtc(pformatectIn, pformatetcOut);
-        }
-
-        public HRESULT SetData(Com.FORMATETC* pformatetc, Com.STGMEDIUM* pmedium, BOOL fRelease)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            return nativeDataObject.Value->SetData(pformatetc, pmedium, fRelease);
-        }
-
-        #endregion
 
         /// <summary>
-        ///  Retrieves the specified format from the specified <paramref name="hglobal"/>.
+        ///  Returns true if the tymed is usable.
         /// </summary>
-        private static bool TryGetDataFromHGLOBAL<T>(
-            HGLOBAL hglobal,
-            ref readonly DataRequest request,
-            [NotNullWhen(true)] out T? data)
+        private static bool GetTymedUsable(TYMED tymed) => (tymed & AllowedTymeds) != 0;
+
+        #region  Com.IDataObject.Interface
+        public HRESULT GetData(FORMATETC* pformatetcIn, STGMEDIUM* pmedium)
         {
-            data = default;
-            if (hglobal == (nint)0)
+            if (pformatetcIn is null)
             {
-                return false;
+                return HRESULT.DV_E_FORMATETC;
             }
 
-            object? value = request.Format switch
+            if (pmedium is null)
             {
-                DataFormatNames.Text or DataFormatNames.OemText => ReadStringFromHGLOBAL(hglobal, unicode: false),
-                DataFormatNames.Rtf => ReadRegisteredFormatStringFromHGLOBAL(hglobal, Encoding.Default),
-                DataFormatNames.Html or DataFormatNames.Xaml => ReadUtf8StringFromHGLOBAL(hglobal),
-                DataFormatNames.UnicodeText => ReadStringFromHGLOBAL(hglobal, unicode: true),
-                DataFormatNames.FileDrop => ReadFileListFromHDROP((HDROP)(nint)hglobal),
-                DataFormatNames.FileNameAnsi => new string[] { ReadStringFromHGLOBAL(hglobal, unicode: false) },
-                DataFormatNames.FileNameUnicode => new string[] { ReadStringFromHGLOBAL(hglobal, unicode: true) },
-                _ => ReadObjectOrStreamFromHGLOBAL(hglobal, in request)
-            };
-
-            if (value is T t)
-            {
-                data = t;
-                return true;
+                return HRESULT.E_POINTER;
             }
 
-            return false;
-
-            static object? ReadObjectOrStreamFromHGLOBAL(
-                HGLOBAL hglobal,
-                ref readonly DataRequest request)
+            if (DragDropHelper<TOleServices, TDataFormat>.IsInDragLoop(_dataObject))
             {
-                MemoryStream stream = ReadByteStreamFromHGLOBAL(hglobal, out bool isSerializedObject);
-                if (!isSerializedObject)
+                string formatName = DataFormatsCore<TDataFormat>.GetOrAddFormat(pformatetcIn->cfFormat).Name;
+                if (!_dataObject.GetDataPresent(formatName))
                 {
-                    return stream;
+                    *pmedium = default;
+                    return HRESULT.S_OK;
                 }
 
-                BinaryFormatUtilities<TNrbfSerializer>.TryReadObjectFromStream(stream, in request, out T? data);
-                return data;
+                if (_dataObject.GetData(formatName) is DragDropFormat dragDropFormat)
+                {
+                    *pmedium = dragDropFormat.GetData();
+                    return HRESULT.S_OK;
+                }
             }
+
+            *pmedium = default;
+
+            if (!GetTymedUsable((TYMED)pformatetcIn->tymed))
+            {
+                return HRESULT.DV_E_TYMED;
+            }
+
+            if (!((TYMED)pformatetcIn->tymed).HasFlag(TYMED.TYMED_HGLOBAL))
+            {
+                pmedium->tymed = (TYMED)pformatetcIn->tymed;
+                return GetDataHere(pformatetcIn, pmedium);
+            }
+
+            pmedium->tymed = TYMED.TYMED_HGLOBAL;
+            pmedium->hGlobal = PInvokeCore.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE | GLOBAL_ALLOC_FLAGS.GMEM_ZEROINIT, 1);
+
+            if (pmedium->hGlobal.IsNull)
+            {
+                return HRESULT.E_OUTOFMEMORY;
+            }
+
+            HRESULT result = GetDataHere(pformatetcIn, pmedium);
+            if (result.Failed)
+            {
+                PInvokeCore.GlobalFree(pmedium->hGlobal);
+                pmedium->hGlobal = HGLOBAL.Null;
+            }
+
+            return result;
         }
 
-        private static unsafe MemoryStream ReadByteStreamFromHGLOBAL(HGLOBAL hglobal, out bool isSerializedObject)
+        public HRESULT GetDataHere(FORMATETC* pformatetc, STGMEDIUM* pmedium)
         {
-            void* buffer = PInvokeCore.GlobalLock(hglobal);
-            if (buffer is null)
+            if (pformatetc is null)
             {
-                throw new ExternalException(SR.ExternalException, (int)HRESULT.E_OUTOFMEMORY);
+                return HRESULT.DV_E_FORMATETC;
             }
 
-            try
+            if (pmedium is null)
             {
-                int size = checked((int)PInvokeCore.GlobalSize(hglobal));
-                byte[] bytes =
-#if NET
-                    GC.AllocateUninitializedArray<byte>(size);
-#else
-                    new byte[size];
-#endif
+                return HRESULT.E_POINTER;
+            }
 
-                Marshal.Copy((nint)buffer, bytes, 0, size);
-                int index = 0;
+            if (!GetTymedUsable((TYMED)pformatetc->tymed) || !GetTymedUsable(pmedium->tymed))
+            {
+                return HRESULT.DV_E_TYMED;
+            }
 
-                // The object here can either be a stream or a serialized object. We identify a serialized object
-                // by writing the bytes for the GUID serializedObjectID at the front of the stream.
+            string format = DataFormatsCore<TDataFormat>.GetOrAddFormat(pformatetc->cfFormat).Name;
 
-                if (isSerializedObject = bytes.AsSpan().StartsWith(s_serializedObjectID))
+            if (!_dataObject.GetDataPresent(format))
+            {
+                return HRESULT.DV_E_FORMATETC;
+            }
+
+            if (_dataObject.GetData(format) is not object data)
+            {
+                return HRESULT.E_UNEXPECTED;
+            }
+
+            if (((TYMED)pformatetc->tymed).HasFlag(TYMED.TYMED_HGLOBAL))
+            {
+                try
                 {
-                    index = s_serializedObjectID.Length;
-                }
-
-                return new MemoryStream(bytes, index, bytes.Length - index);
-            }
-            finally
-            {
-                PInvokeCore.GlobalUnlock(hglobal);
-            }
-        }
-
-        private static unsafe string ReadStringFromHGLOBAL(HGLOBAL hglobal, bool unicode)
-        {
-            void* buffer = PInvokeCore.GlobalLock(hglobal);
-            if (buffer is null)
-            {
-                throw new Win32Exception();
-            }
-
-            // https://learn.microsoft.com/windows/win32/dataxchg/standard-clipboard-formats
-            // https://learn.microsoft.com/windows/win32/shell/clipboard#cfstr_filename
-            //
-            // CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, and CFSTR_FILENAME are supposed to have a null terminator.
-            // If we cannot find one in the buffer, assume it is corrupted and return an empty string.
-
-            try
-            {
-                int size = checked((int)PInvokeCore.GlobalSize(hglobal));
-                if (size == 0)
-                {
-                    throw new Win32Exception();
-                }
-
-                if (unicode)
-                {
-                    ReadOnlySpan<char> chars = new((char*)buffer, size / sizeof(char));
-                    int nullIndex = chars.IndexOf('\0');
-                    if (nullIndex < 0)
+                    HRESULT result = SaveDataToHGLOBAL(data, format, ref *pmedium);
+                    if (result != HRESULT.E_UNEXPECTED)
                     {
-                        // Malformed, return empty string.
-                        return string.Empty;
+                        return result;
                     }
+                }
+                catch (NotSupportedException ex)
+                {
+                    // BinaryFormatter is disabled. As all errors get swallowed by Windows, put the exception on the
+                    // clipboard so consumers can get some indication as to what is wrong. (We handle the binary formatting
+                    // of this exception, so it will always work.)
+                    return SaveDataToHGLOBAL(ex, format, ref *pmedium);
+                }
+                catch (Exception) when (!pmedium->hGlobal.IsNull)
+                {
+                    PInvokeCore.GlobalFree(pmedium->hGlobal);
+                    pmedium->hGlobal = HGLOBAL.Null;
 
-                    chars = chars[..nullIndex];
-                    return chars.ToString();
+                    throw;
+                }
+            }
+
+#if NET
+            return TOleServices.GetDataHere(format, data, pformatetc, pmedium);
+#else
+            return s_oleServices.GetDataHere(format, data, pformatetc, pmedium);
+#endif
+        }
+
+        public HRESULT QueryGetData(FORMATETC* pformatetc)
+        {
+            if (pformatetc is null)
+            {
+                return HRESULT.DV_E_FORMATETC;
+            }
+
+            if (pformatetc->dwAspect != (uint)DVASPECT.DVASPECT_CONTENT)
+            {
+                return HRESULT.DV_E_DVASPECT;
+            }
+
+            if (!GetTymedUsable((TYMED)pformatetc->tymed))
+            {
+                return HRESULT.DV_E_TYMED;
+            }
+
+            if (pformatetc->cfFormat == 0)
+            {
+                return HRESULT.S_FALSE;
+            }
+
+            if (!_dataObject.GetDataPresent(DataFormatsCore<TDataFormat>.GetOrAddFormat(pformatetc->cfFormat).Name))
+            {
+                return HRESULT.DV_E_FORMATETC;
+            }
+
+            return HRESULT.S_OK;
+        }
+
+        public HRESULT GetCanonicalFormatEtc(FORMATETC* pformatectIn, FORMATETC* pformatetcOut)
+        {
+            if (pformatetcOut is null)
+            {
+                return HRESULT.E_POINTER;
+            }
+
+            *pformatetcOut = default;
+            return (HRESULT)DATA_S_SAMEFORMATETC;
+        }
+
+        public HRESULT SetData(FORMATETC* pformatetc, STGMEDIUM* pmedium, BOOL fRelease)
+        {
+            if (pformatetc is null)
+            {
+                return HRESULT.DV_E_FORMATETC;
+            }
+
+            if (pmedium is null)
+            {
+                return HRESULT.E_POINTER;
+            }
+
+            if (DragDropHelper<TOleServices, TDataFormat>.IsInDragLoopFormat(*pformatetc)
+                || DragDropHelper<TOleServices, TDataFormat>.IsInDragLoop(_dataObject))
+            {
+                string formatName = DataFormatsCore<TDataFormat>.GetOrAddFormat(pformatetc->cfFormat).Name;
+                if (_dataObject.GetDataPresent(formatName) && _dataObject.GetData(formatName) is DragDropFormat dragDropFormat)
+                {
+                    dragDropFormat.RefreshData(pformatetc->cfFormat, *pmedium, !fRelease);
                 }
                 else
                 {
-                    ReadOnlySpan<byte> bytes = new((byte*)buffer, size);
-                    int nullIndex = bytes.IndexOf((byte)0);
-                    if (nullIndex < 0)
-                    {
-                        // Malformed, return empty string.
-                        return string.Empty;
-                    }
-
-                    return new string((sbyte*)buffer, 0, nullIndex);
+                    _dataObject.SetData(formatName, new DragDropFormat(pformatetc->cfFormat, *pmedium, !fRelease));
                 }
+
+                return HRESULT.S_OK;
             }
-            finally
-            {
-                PInvokeCore.GlobalUnlock(hglobal);
-            }
+
+            return HRESULT.E_NOTIMPL;
         }
 
-        private static unsafe string ReadRegisteredFormatStringFromHGLOBAL(HGLOBAL hglobal, Encoding encoding)
+        public HRESULT EnumFormatEtc(uint dwDirection, IEnumFORMATETC** ppenumFormatEtc)
         {
-            void* buffer = PInvokeCore.GlobalLock(hglobal);
-            if (buffer is null)
+            if (ppenumFormatEtc is null)
             {
-                throw new Win32Exception();
+                return HRESULT.E_POINTER;
             }
 
-            try
+            if (dwDirection == (uint)ComTypes.DATADIR.DATADIR_GET)
             {
-                int size = checked((int)PInvokeCore.GlobalSize(hglobal));
-                if (size == 0)
-                {
-                    throw new Win32Exception();
-                }
+                *ppenumFormatEtc = ComHelpers.GetComPointer<IEnumFORMATETC>(new FormatEnumerator(
+                    _dataObject,
+                    (format) => DataFormatsCore<TDataFormat>.GetOrAddFormat(format).Id));
 
-                ReadOnlySpan<byte> bytes = new((byte*)buffer, size);
-
-                // Registered format strings may be null-terminated, but the terminator is optional.
-                // If present, stop at the first null byte rather than decoding the entire allocation.
-                int nullIndex = bytes.IndexOf((byte)0);
-                if (nullIndex >= 0)
-                {
-                    bytes = bytes[..nullIndex];
-                }
-
-                return bytes.IsEmpty ? string.Empty : encoding.GetString(bytes);
+                return HRESULT.S_OK;
             }
-            finally
-            {
-                PInvokeCore.GlobalUnlock(hglobal);
-            }
+
+            return HRESULT.E_NOTIMPL;
         }
 
-        private static string ReadUtf8StringFromHGLOBAL(HGLOBAL hglobal)
+        public HRESULT DAdvise(FORMATETC* pformatetc, uint advf, IAdviseSink* pAdvSink, uint* pdwConnection)
         {
-            void* buffer = PInvokeCore.GlobalLock(hglobal);
-            if (buffer is null)
+            if (pdwConnection is null)
             {
-                throw new Win32Exception();
+                return HRESULT.E_POINTER;
             }
 
-            try
-            {
-                int size = checked((int)PInvokeCore.GlobalSize(hglobal));
-                if (size == 0)
-                {
-                    throw new Win32Exception();
-                }
-
-                ReadOnlySpan<byte> bytes = new((byte*)buffer, size);
-
-                int nullIndex = bytes.IndexOf((byte)0);
-                if (nullIndex < 0)
-                {
-                    // Malformed, return empty string.
-                    return string.Empty;
-                }
-
-                bytes = bytes[..nullIndex];
-                return Encoding.UTF8.GetString(bytes);
-            }
-            finally
-            {
-                PInvokeCore.GlobalUnlock(hglobal);
-            }
+            *pdwConnection = 0;
+            return HRESULT.E_NOTIMPL;
         }
 
-        private static string[]? ReadFileListFromHDROP(HDROP hdrop)
+        public HRESULT DUnadvise(uint dwConnection) => HRESULT.E_NOTIMPL;
+
+        public HRESULT EnumDAdvise(IEnumSTATDATA** ppenumAdvise)
         {
-            uint count = PInvokeCore.DragQueryFile(hdrop, iFile: 0xFFFFFFFF, lpszFile: null, cch: 0);
-            if (count == 0)
+            if (ppenumAdvise is null)
             {
-                return null;
+                return HRESULT.E_POINTER;
             }
 
-            Span<char> fileName = stackalloc char[(int)PInvokeCore.MAX_PATH + 1];
-            List<string> files = new((int)count);
-
-            fixed (char* buffer = fileName)
-            {
-                for (uint i = 0; i < count; i++)
-                {
-                    uint charactersCopied = PInvokeCore.DragQueryFile(hdrop, i, buffer, (uint)fileName.Length);
-                    if (charactersCopied == 0)
-                    {
-                        continue;
-                    }
-
-                    files.Add(fileName[..(int)charactersCopied].ToString());
-                }
-            }
-
-            return [.. files];
+            *ppenumAdvise = null;
+            return HRESULT.OLE_E_ADVISENOTSUPPORTED;
         }
+        #endregion
 
-        /// <summary>
-        ///  Extracts a managed object from <see cref="Com.IDataObject"/> of the specified format.
-        /// </summary>
-        /// <param name="doNotContinue">
-        ///  A restricted type was encountered, do not continue trying to deserialize.
-        /// </param>
-        /// <returns>
-        ///  <para>
-        ///   <see langword="true"/> if the managed object of <see cref="Type"/> <typeparamref name="T"/> was successfully
-        ///   created, <see langword="false"/> if the payload does not contain the specified format or the specified type.
-        ///  </para>
-        ///  <para>
-        ///   If <paramref name="dataObject"/> contains <see cref="MemoryStream"/> that contains a serialized object,
-        ///   we return that object cast to <typeparamref name="T"/> or null. If that <see cref="MemoryStream"/> is
-        ///   not a serialized object, and a stream was requested, i.e. can be assigned to <typeparamref name="T"/>
-        ///   we return that <see cref="MemoryStream"/>.
-        ///  </para>
-        /// </returns>
-        /// <exception cref="NotSupportedException"> is deserialization failed.</exception>
-        private static bool TryGetObjectFromDataObject<T>(
-            Com.IDataObject* dataObject,
-            ref readonly DataRequest request,
-            out bool doNotContinue,
-            [NotNullWhen(true)] out T? data)
+        private HRESULT SaveDataToHGLOBAL(object data, string format, ref STGMEDIUM medium)
         {
-            data = default;
-            doNotContinue = false;
-            bool result = false;
-
-            try
+            return format switch
             {
-                // Try to get platform specific data first.
-#if NET
-                if (TOleServices.TryGetObjectFromDataObject(dataObject, request.Format, out data))
-#else
-                if (s_oleServices.TryGetObjectFromDataObject(dataObject, request.Format, out data))
-#endif
-                {
-                    return true;
-                }
-
-                result = TryGetHGLOBALData(dataObject, in request, out doNotContinue, out data);
-                if (!result && !doNotContinue)
-                {
-                    // Lastly check to see if the data is an IStream.
-                    result = TryGetIStreamData(dataObject, in request, out data);
-                }
-            }
-            catch (Exception e)
-            when (!CoreAppContextSwitches.ClipboardThrowExceptionsForGetAPIs && !e.IsCriticalException())
-            {
-                // NotSupported is the typical expected exception. Legacy behavior swallows non-critical exceptions,
-                // including failures from IDataObject::GetData.
-                Debug.Assert(e is NotSupportedException, e.Message);
-            }
-
-            return result;
-        }
-
-        // Handles a failed clipboard get operation by either throwing (when the opt-in switch is set)
-        // or reporting failure to the caller. Always returns false so callers can 'return HandleFailedHResult(hr);'.
-        private static bool HandleFailedHResult(HRESULT hr)
-        {
-            if (CoreAppContextSwitches.ClipboardThrowExceptionsForGetAPIs)
-            {
-                hr.ThrowOnFailure();
-            }
-
-            return false;
-        }
-
-        private static bool TryGetHGLOBALData<T>(
-            Com.IDataObject* dataObject,
-            ref readonly DataRequest request,
-            out bool doNotContinue,
-            [NotNullWhen(true)] out T? data)
-        {
-            data = default;
-            doNotContinue = false;
-
-            Com.FORMATETC formatetc = new()
-            {
-                cfFormat = (ushort)DataFormatsCore<TDataFormat>.GetOrAddFormat(request.Format).Id,
-                dwAspect = (uint)Com.DVASPECT.DVASPECT_CONTENT,
-                lindex = -1,
-                tymed = (uint)Com.TYMED.TYMED_HGLOBAL
+                _ when data is Stream dataStream
+                    => dataStream.SaveStreamToHGLOBAL(ref medium.hGlobal),
+                DataFormatNames.Text or DataFormatNames.Rtf or DataFormatNames.OemText
+                    => SaveDbcsToHGLOBAL(medium.hGlobal, data.ToString() ?? ""),
+                DataFormatNames.Html or DataFormatNames.Xaml
+                    => SaveUtf8ToHGLOBAL(medium.hGlobal, data.ToString() ?? ""),
+                DataFormatNames.UnicodeText
+                    => SaveUtf16ToHGLOBAL(medium.hGlobal, data.ToString() ?? ""),
+                DataFormatNames.FileDrop
+                    => SaveFileListToHGLOBAL(medium.hGlobal, (string[])data),
+                DataFormatNames.FileNameAnsi
+                    => SaveDbcsToHGLOBAL(medium.hGlobal, ((string[])data)[0]),
+                DataFormatNames.FileNameUnicode
+                    => SaveUtf16ToHGLOBAL(medium.hGlobal, ((string[])data)[0]),
+#pragma warning disable SYSLIB0050 // Type or member is obsolete
+                _ when format == DataFormatNames.Serializable || data is ISerializable || data.GetType().IsSerializable
+#pragma warning restore
+                    => SaveObjectToHGLOBAL(ref medium.hGlobal, data, format),
+                _ => HRESULT.E_UNEXPECTED
             };
 
-            HRESULT hr = dataObject->QueryGetData(formatetc);
-            if (hr.Failed)
+            static HRESULT SaveObjectToHGLOBAL(ref HGLOBAL hglobal, object data, string format)
             {
-                return HandleFailedHResult(hr);
+                using MemoryStream stream = new();
+                stream.Write(s_serializedObjectID);
+
+                // Throws in case of serialization failure.
+                BinaryFormatUtilities<TNrbfSerializer>.WriteObjectToStream(stream, data, format);
+
+                return stream.SaveStreamToHGLOBAL(ref hglobal);
             }
 
-            hr = dataObject->GetData(formatetc, out Com.STGMEDIUM medium);
-
-            // One of the ways this can happen is when we attempt to put binary formatted data onto the
-            // clipboard, which will succeed as Windows ignores all errors when putting data on the clipboard.
-            // The data state, however, is not good, and this error will be returned by Windows when asking to
-            // get the data out.
-            Debug.WriteLineIf(hr == HRESULT.CLIPBRD_E_BAD_DATA, "CLIPBRD_E_BAD_DATA returned when trying to get clipboard data.");
-            Debug.WriteLineIf(hr == HRESULT.DV_E_TYMED, "DV_E_TYMED returned when trying to get clipboard data.");
-            // This happens in copy == false case when the managed type does not have the [Serializable] attribute.
-            Debug.WriteLineIf(hr == HRESULT.E_UNEXPECTED, "E_UNEXPECTED returned when trying to get clipboard data.");
-            Debug.WriteLineIf(hr == HRESULT.COR_E_SERIALIZATION,
-                "COR_E_SERIALIZATION returned when trying to get clipboard data, for example, BinaryFormatter threw SerializationException.");
-            Debug.WriteLineIf(hr == HRESULT.CLIPBRD_E_CANT_OPEN, "CLIPBRD_E_CANT_OPEN returned when trying to get clipboard data. It can happen when clipboard is in locked state by another process.");
-
-            // If GetData failed, don't try to read from the medium - it may contain uninitialized data.
-            // (This can easily happen when the clipboard content changes between QueryGetData and GetData calls.)
-            if (hr.Failed)
+            // Saves a list of files out to the handle in HDROP format.
+            static HRESULT SaveFileListToHGLOBAL(HGLOBAL hglobal, string[] files)
             {
-                return HandleFailedHResult(hr);
-            }
-
-            bool result = false;
-            try
-            {
-                if (medium.tymed == Com.TYMED.TYMED_HGLOBAL && !medium.hGlobal.IsNull)
+                if (files is null || files.Length == 0)
                 {
-                    result = TryGetDataFromHGLOBAL(medium.hGlobal, in request, out data);
-                }
-            }
-            catch (RestrictedTypeDeserializationException)
-            {
-                result = false;
-                data = default;
-                doNotContinue = true;
-            }
-            catch (Exception ex)
-            when (!CoreAppContextSwitches.ClipboardThrowExceptionsForGetAPIs && (!request.TypedRequest || ex is not NotSupportedException))
-            {
-                Debug.WriteLine(ex.ToString());
-            }
-            finally
-            {
-                PInvokeCore.ReleaseStgMedium(ref medium);
-            }
-
-            return result;
-        }
-
-        private static bool TryGetIStreamData<T>(
-            Com.IDataObject* dataObject,
-            ref readonly DataRequest request,
-            [NotNullWhen(true)] out T? data)
-        {
-            data = default;
-            Com.FORMATETC formatEtc = new()
-            {
-                cfFormat = (ushort)DataFormatsCore<TDataFormat>.GetOrAddFormat(request.Format).Id,
-                dwAspect = (uint)Com.DVASPECT.DVASPECT_CONTENT,
-                lindex = -1,
-                tymed = (uint)Com.TYMED.TYMED_ISTREAM
-            };
-
-            HRESULT hr = dataObject->QueryGetData(formatEtc);
-            if (hr.Failed)
-            {
-                return HandleFailedHResult(hr);
-            }
-
-            hr = dataObject->GetData(formatEtc, out Com.STGMEDIUM medium);
-            if (hr.Failed)
-            {
-                return HandleFailedHResult(hr);
-            }
-
-            HGLOBAL hglobal = default;
-            try
-            {
-                if (medium.tymed != Com.TYMED.TYMED_ISTREAM || medium.hGlobal.IsNull)
-                {
-                    return false;
+                    return HRESULT.S_OK;
                 }
 
-                // Don't wrap in ComScope - ReleaseStgMedium will release the stream.
-                Com.IStream* pStream = (Com.IStream*)medium.hGlobal;
-                hr = pStream->Stat(out Com.STATSTG sstg, (uint)Com.STATFLAG.STATFLAG_NONAME);
-                if (hr.Failed)
+                if (hglobal == (nint)0)
                 {
-                    return HandleFailedHResult(hr);
+                    return HRESULT.E_INVALIDARG;
                 }
 
-                if (sstg.cbSize > uint.MaxValue)
+                // CF_HDROP consists of a DROPFILES struct followed by an list of strings including the terminating null
+                // character. An additional null character is appended to the final string to terminate the array.
+                //
+                // E.g. if the files c:\temp1.txt and c:\temp2.txt are being transferred, the character array is:
+                // "c:\temp1.txt\0c:\temp2.txt\0\0"
+
+                // Determine the size of the data structure.
+                uint sizeInBytes = (uint)sizeof(DROPFILES);
+                foreach (string file in files)
                 {
-                    return HandleFailedHResult(HRESULT.E_OUTOFMEMORY);
+                    sizeInBytes += (uint)(file.Length + 1) * sizeof(char);
                 }
 
-                // OLE can return the stream positioned at the end of the data.
-                hr = pStream->Seek(0, SeekOrigin.Begin, null);
-                if (hr.Failed)
+                sizeInBytes += sizeof(char);
+
+                using GlobalBuffer buffer = new(hglobal, sizeInBytes);
+
+                if (buffer.Status.Failed)
                 {
-                    return HandleFailedHResult(hr);
+                    return buffer.Status;
                 }
 
-                uint size = (uint)sstg.cbSize;
-                hglobal = PInvokeCore.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE | GLOBAL_ALLOC_FLAGS.GMEM_ZEROINIT, size);
-
-                // Not throwing here because the other out of memory condition on GlobalAlloc
-                // happens inside innerData.GetData and gets turned into a null return value.
-                if (hglobal.IsNull)
+                // Write out the DROPFILES struct.
+                DROPFILES* dropFiles = (DROPFILES*)buffer.Pointer;
+                *dropFiles = new DROPFILES()
                 {
-                    return false;
-                }
-
-                void* ptr = PInvokeCore.GlobalLock(hglobal);
-                if (ptr is null)
-                {
-                    return HandleFailedHResult(HRESULT.E_OUTOFMEMORY);
-                }
-
-                uint bytesRead = 0;
-                hr = pStream->Read(ptr, size, &bytesRead);
-                PInvokeCore.GlobalUnlock(hglobal);
-
-                if (hr.Failed || bytesRead != size)
-                {
-                    return HandleFailedHResult(hr.Failed ? hr : HRESULT.STG_E_READFAULT);
-                }
-
-                return TryGetDataFromHGLOBAL(hglobal, in request, out data);
-            }
-            finally
-            {
-                if (!hglobal.IsNull)
-                {
-                    PInvokeCore.GlobalFree(hglobal);
-                }
-
-                PInvokeCore.ReleaseStgMedium(ref medium);
-            }
-        }
-
-        private static void ThrowIfFormatAndTypeRequireResolver<T>(string format)
-        {
-            // Restricted format is either read directly from the HGLOBAL or serialization record is read manually.
-            if (!DataFormatNames.IsPredefinedFormat(format)
-#if NET
-                && !TOleServices.AllowTypeWithoutResolver<T>()
-#else
-                && !s_oleServices.AllowTypeWithoutResolver<T>()
-#endif
-                // This check is a convenience for simple usages if TryGetData APIs that don't take the resolver.
-                && IsUnboundedType())
-            {
-                throw new NotSupportedException(string.Format(
-                    SR.ClipboardOrDragDrop_InvalidType,
-                    typeof(T).FullName));
-            }
-
-            static bool IsUnboundedType()
-            {
-                if (typeof(T) == typeof(object))
-                {
-                    return true;
-                }
-
-                Type type = typeof(T);
-                return type.IsInterface || type.IsAbstract;
-            }
-        }
-
-        private bool TryGetDataInternal<T>(
-            ref readonly DataRequest request,
-            [NotNullWhen(true)] out T? data)
-        {
-            data = default;
-            if (request.TypedRequest && request.Resolver is null)
-            {
-                // DataObject.GetData methods do not validate format string, but the typed methods do.
-                // This validation is specific to the our DataObject implementation, it's not executed for
-                // overridden methods.
-                ThrowIfFormatAndTypeRequireResolver<T>(request.Format);
-            }
-
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-
-            bool result = TryGetObjectFromDataObject(
-                nativeDataObject, in request, out bool doNotContinue, out data);
-
-            if (doNotContinue)
-            {
-                // Specified format is a restricted one, as only restricted formats set doNotContinue,
-                // but content required BinaryFormatter deserialization, as doNotContinue is set when
-                // BinaryFormatter fails, legacy methods return null.
-                data = default;
-                return false;
-            }
-
-            if (result || !request.AutoConvert)
-            {
-                return result;
-            }
-
-            List<string> mappedFormats = [];
-            DataFormatNames.AddMappedFormats(request.Format, mappedFormats);
-
-            // Try to find a mapped format that works better.
-            foreach (string mappedFormat in mappedFormats)
-            {
-                if (request.Format.Equals(mappedFormat))
-                {
-                    continue;
-                }
-
-                DataRequest mappedRequest = new()
-                {
-                    Format = mappedFormat,
-                    AutoConvert = request.AutoConvert,
-                    Resolver = request.Resolver,
-                    TypedRequest = request.TypedRequest
+                    pFiles = (uint)sizeof(DROPFILES),
+                    pt = Point.Empty,
+                    fNC = false,
+                    fWide = true
                 };
 
-                result = TryGetObjectFromDataObject(
-                    nativeDataObject,
-                    in mappedRequest,
-                    out doNotContinue,
-                    out data);
+                Span<char> fileBuffer = new(
+                    (char*)((byte*)buffer.Pointer + dropFiles->pFiles),
+                    ((int)sizeInBytes - (int)dropFiles->pFiles) / sizeof(char));
 
-                if (doNotContinue)
+                // Write out the strings.
+                foreach (string file in files)
                 {
-                    Debug.Fail("All mapped formats must be either restricted or not restricted.");
-                    break;
+                    file.CopyTo(fileBuffer);
+                    fileBuffer[file.Length] = '\0';
+                    fileBuffer = fileBuffer[(file.Length + 1)..];
                 }
 
-                if (result)
+                fileBuffer[0] = '\0';
+
+                return HRESULT.S_OK;
+            }
+
+            static HRESULT SaveDbcsToHGLOBAL(HGLOBAL hglobal, string value)
+            {
+                int byteCount = PInvokeCore.WideCharToMultiByte(PInvokeCore.CP_ACP, 0, value, value.Length, null, 0, null);
+
+                using GlobalBuffer buffer = new(hglobal, (uint)byteCount + 1);
+                if (buffer.Status.Failed)
                 {
-                    return result;
-                }
-            }
-
-            return result;
-        }
-
-        #region IDataObject
-        public object? GetData(string format, bool autoConvert)
-        {
-            DataRequest request = new()
-            {
-                Format = format,
-                AutoConvert = autoConvert,
-                Resolver = null,
-                TypedRequest = false
-            };
-
-            TryGetDataInternal(in request, out object? data);
-            return data;
-        }
-
-        public object? GetData(string format) => GetData(format, autoConvert: true);
-        public object? GetData(Type format) => GetData(format.FullName.OrThrowIfNull());
-        public bool GetDataPresent(Type format) => GetDataPresent(format.FullName.OrThrowIfNull());
-
-        public bool GetDataPresent(string format, bool autoConvert)
-        {
-            if (string.IsNullOrWhiteSpace(format))
-            {
-                return false;
-            }
-
-            bool dataPresent = GetDataPresentInner(format);
-
-            if (dataPresent || !autoConvert)
-            {
-                return dataPresent;
-            }
-
-            List<string> mappedFormats = [];
-            DataFormatNames.AddMappedFormats(format, mappedFormats);
-
-            foreach (string mappedFormat in mappedFormats)
-            {
-                if (!format.Equals(mappedFormat) && (dataPresent = GetDataPresentInner(mappedFormat)))
-                {
-                    break;
-                }
-            }
-
-            return dataPresent;
-        }
-
-        public bool GetDataPresent(string format) => GetDataPresent(format, autoConvert: true);
-
-        public string[] GetFormats(bool autoConvert)
-        {
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            Debug.Assert(!nativeDataObject.IsNull, "You must have an innerData on all DataObjects");
-
-            using ComScope<Com.IEnumFORMATETC> enumFORMATETC = new(null);
-            nativeDataObject.Value->EnumFormatEtc((uint)DATADIR.DATADIR_GET, enumFORMATETC).AssertSuccess();
-
-            if (enumFORMATETC.IsNull)
-            {
-                return [];
-            }
-
-            // Since we are only adding elements to the HashSet, the order will be preserved.
-            HashSet<string> distinctFormats = [];
-
-            enumFORMATETC.Value->Reset();
-
-            Com.FORMATETC formatEtc = default;
-
-            while (enumFORMATETC.Value->Next(1, &formatEtc) == HRESULT.S_OK)
-            {
-                string name = DataFormatsCore<TDataFormat>.GetOrAddFormat(formatEtc.cfFormat).Name;
-                distinctFormats.Add(name);
-
-                if (autoConvert)
-                {
-                    DataFormatNames.AddMappedFormats(name, distinctFormats);
+                    return buffer.Status;
                 }
 
-                formatEtc = default;
+                PInvokeCore.WideCharToMultiByte(PInvokeCore.CP_ACP, 0, value, value.Length, (PSTR)buffer.Pointer, byteCount, null);
+
+                // Null terminate.
+                buffer.AsSpan()[byteCount] = 0;
+
+                return HRESULT.S_OK;
             }
 
-            return [.. distinctFormats];
-        }
-
-        public string[] GetFormats() => GetFormats(autoConvert: true);
-
-        public void SetData(string format, bool autoConvert, object? data) { }
-        public void SetData(string format, object? data) { }
-        public void SetData(Type format, object? data) { }
-        public void SetData(object? data) { }
-        #endregion
-
-        #region ITypedDataObject
-        public bool TryGetData<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
-            string format,
-            Func<TypeName, Type?> resolver,
-            bool autoConvert,
-            [NotNullWhen(true), MaybeNullWhen(false)] out T data)
-        {
-            DataRequest request = new()
+            static HRESULT SaveUtf16ToHGLOBAL(HGLOBAL hglobal, string value)
             {
-                Format = format,
-                AutoConvert = autoConvert,
-                Resolver = resolver,
-                TypedRequest = true
-            };
+                uint byteCount = (uint)value.Length * sizeof(char) + sizeof(char);
 
-            return TryGetDataInternal(in request, out data);
-        }
+                using GlobalBuffer buffer = new(hglobal, byteCount);
+                if (buffer.Status.Failed)
+                {
+                    return buffer.Status;
+                }
 
-        public bool TryGetData<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
-            string format,
-            bool autoConvert,
-            [NotNullWhen(true), MaybeNullWhen(false)] out T data)
-        {
-            DataRequest request = new()
+                Span<char> span = buffer.AsCharSpan();
+                value.AsSpan().CopyTo(span);
+
+                // Null terminate.
+                span[value.Length] = '\0';
+
+                return HRESULT.S_OK;
+            }
+
+            static HRESULT SaveUtf8ToHGLOBAL(HGLOBAL hglobal, string value)
             {
-                Format = format,
-                AutoConvert = autoConvert,
-                TypedRequest = true,
-            };
+                int byteCount = Encoding.UTF8.GetByteCount(value);
 
-            return TryGetDataInternal(in request, out data);
-        }
+                using GlobalBuffer buffer = new(hglobal, (uint)byteCount + 1);
+                if (buffer.Status.Failed)
+                {
+                    return buffer.Status;
+                }
 
-        public bool TryGetData<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
-            string format,
-            [NotNullWhen(true), MaybeNullWhen(false)] out T data) =>
-                TryGetData(format, autoConvert: true, out data);
+                Span<byte> span = buffer.AsSpan();
 
-        public bool TryGetData<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
-            [NotNullWhen(true), MaybeNullWhen(false)] out T data) =>
-                TryGetData(
-                    typeof(T).FullName.OrThrowIfNull(),
-                    autoConvert: true,
-                    out data);
-        #endregion
+                byteCount = Encoding.UTF8.GetBytes(value, span);
 
-        private bool GetDataPresentInner(string format)
-        {
-            Com.FORMATETC formatEtc = new()
-            {
-                cfFormat = (ushort)(DataFormatsCore<TDataFormat>.GetOrAddFormat(format).Id),
-                dwAspect = (uint)Com.DVASPECT.DVASPECT_CONTENT,
-                lindex = -1,
-                tymed = (uint)AllowedTymeds
-            };
+                // Null terminate
+                span[byteCount] = 0;
 
-            using var nativeDataObject = _nativeDataObject.GetInterface();
-            HRESULT hr = nativeDataObject.Value->QueryGetData(formatEtc);
-
-            // APIs will return S_FALSE, which is "success"
-            return hr == HRESULT.S_OK;
+                return HRESULT.S_OK;
+            }
         }
     }
 }

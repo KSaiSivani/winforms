@@ -514,9 +514,26 @@ internal unsafe partial class Composition<TOleServices, TNrbfSerializer, TDataFo
 
                 // Don't wrap in ComScope - ReleaseStgMedium will release the stream.
                 Com.IStream* pStream = (Com.IStream*)medium.hGlobal;
-                pStream->Stat(out Com.STATSTG sstg, (uint)Com.STATFLAG.STATFLAG_DEFAULT);
+                hr = pStream->Stat(out Com.STATSTG sstg, (uint)Com.STATFLAG.STATFLAG_NONAME);
+                if (hr.Failed)
+                {
+                    return HandleFailedHResult(hr);
+                }
 
-                hglobal = PInvokeCore.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE | GLOBAL_ALLOC_FLAGS.GMEM_ZEROINIT, (uint)sstg.cbSize);
+                if (sstg.cbSize > uint.MaxValue)
+                {
+                    return HandleFailedHResult(HRESULT.E_OUTOFMEMORY);
+                }
+
+                // OLE can return the stream positioned at the end of the data.
+                hr = pStream->Seek(0, SeekOrigin.Begin, null);
+                if (hr.Failed)
+                {
+                    return HandleFailedHResult(hr);
+                }
+
+                uint size = (uint)sstg.cbSize;
+                hglobal = PInvokeCore.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE | GLOBAL_ALLOC_FLAGS.GMEM_ZEROINIT, size);
 
                 // Not throwing here because the other out of memory condition on GlobalAlloc
                 // happens inside innerData.GetData and gets turned into a null return value.
@@ -526,8 +543,19 @@ internal unsafe partial class Composition<TOleServices, TNrbfSerializer, TDataFo
                 }
 
                 void* ptr = PInvokeCore.GlobalLock(hglobal);
-                pStream->Read((byte*)ptr, (uint)sstg.cbSize, null);
+                if (ptr is null)
+                {
+                    return HandleFailedHResult(HRESULT.E_OUTOFMEMORY);
+                }
+
+                uint bytesRead = 0;
+                hr = pStream->Read(ptr, size, &bytesRead);
                 PInvokeCore.GlobalUnlock(hglobal);
+
+                if (hr.Failed || bytesRead != size)
+                {
+                    return HandleFailedHResult(hr.Failed ? hr : HRESULT.STG_E_READFAULT);
+                }
 
                 return TryGetDataFromHGLOBAL(hglobal, in request, out data);
             }
