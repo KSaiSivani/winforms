@@ -308,6 +308,29 @@ public unsafe class NativeToManagedAdapterTests
     }
 
     [Fact]
+    public void GetData_IStreamPositionedAtEnd_ReturnsRawData()
+    {
+        MemoryStream stream = new([0xBE, 0xAD]);
+        using IStreamNativeDataObject dataObject = new(stream, (ushort)_format.Id, SeekOrigin.End);
+
+        var composition = Composition.Create(ComHelpers.GetComPointer<IDataObject>(dataObject));
+        object? data = composition.GetData(nameof(NativeToManagedAdapterTests));
+
+        using MemoryStream result = data.Should().BeOfType<MemoryStream>().Subject;
+        result.ToArray().Should().Equal(0xBE, 0xAD);
+    }
+
+    [Fact]
+    public void GetData_IStreamShortRead_ReturnsNull()
+    {
+        using IStreamNativeDataObject dataObject = new(new ShortReadStream([0xBE, 0xAD]), (ushort)_format.Id);
+
+        var composition = Composition.Create(ComHelpers.GetComPointer<IDataObject>(dataObject));
+
+        composition.GetData(nameof(NativeToManagedAdapterTests)).Should().BeNull();
+    }
+
+    [Fact]
     public void TryGetIStreamData_DoesNotDoubleReleaseStream()
     {
         // This test verifies the fix for double-releasing the IStream.
@@ -435,5 +458,13 @@ public unsafe class NativeToManagedAdapterTests
         {
             composition.GetData(nameof(NativeToManagedAdapterTests)).Should().BeNull();
         }
+    }
+
+    /// <summary>
+    ///  Simulates a stream whose reported length exceeds the available data.
+    /// </summary>
+    private sealed class ShortReadStream(byte[] data) : MemoryStream(data)
+    {
+        public override long Length => base.Length + 1;
     }
 }

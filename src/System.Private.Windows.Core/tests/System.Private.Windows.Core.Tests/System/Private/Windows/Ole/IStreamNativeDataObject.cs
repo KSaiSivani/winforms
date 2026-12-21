@@ -14,11 +14,13 @@ internal unsafe class IStreamNativeDataObject : NativeDataObjectMock
 {
     private readonly Stream _stream;
     private readonly ushort _format;
+    private readonly SeekOrigin _initialPosition;
 
-    public IStreamNativeDataObject(Stream stream, ushort format)
+    public IStreamNativeDataObject(Stream stream, ushort format, SeekOrigin initialPosition = SeekOrigin.Begin)
     {
         _stream = stream;
         _format = format;
+        _initialPosition = initialPosition;
     }
 
     public override HRESULT QueryGetData(FORMATETC* pformatetc)
@@ -64,8 +66,7 @@ internal unsafe class IStreamNativeDataObject : NativeDataObjectMock
             return HRESULT.E_POINTER;
         }
 
-        // Reset stream position for each GetData call
-        _stream.Position = 0;
+        _stream.Seek(0, _initialPosition);
 
         // Create a ComManagedStream wrapper
         ComManagedStream comStream = new(_stream);
