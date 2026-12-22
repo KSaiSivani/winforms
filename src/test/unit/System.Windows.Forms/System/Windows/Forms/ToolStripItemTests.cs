@@ -8,6 +8,7 @@ using System.Drawing;
 using System.Runtime.InteropServices.ComTypes;
 using System.Windows.Forms.TestUtilities;
 using Moq;
+using Windows.Win32.System.SystemServices;
 using IComDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
 using Size = System.Drawing.Size;
 
@@ -10145,92 +10146,36 @@ public class ToolStripItemTests
         }
     }
 
-    public static IEnumerable<object[]> DoDragDrop_TestData()
+    [WinFormsTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ToolStripItem_CreateDropSource_UsesReorderSourceOnlyForParent(bool useAsParent, bool allowItemReorder)
     {
-        foreach (DragDropEffects allowedEffects in Enum.GetValues(typeof(DragDropEffects)))
+        using ToolStrip strip = new() { AllowItemReorder = allowItemReorder };
+        using ToolStripButton item = new();
+        if (useAsParent)
         {
-            yield return new object[] { "text", allowedEffects };
-            yield return new object[] { new SubToolStripItem(), allowedEffects };
-            yield return new object[] { new DataObject(), allowedEffects };
-            yield return new object[] { new DataObject("data"), allowedEffects };
-            yield return new object[] { new Mock<IDataObject>(MockBehavior.Strict).Object, allowedEffects };
-            yield return new object[] { new Mock<IComDataObject>(MockBehavior.Strict).Object, allowedEffects };
+            item.Parent = strip;
         }
+        else
+        {
+            item.Owner = strip;
+        }
+
+        item.QueryContinueDrag += (_, e) => e.Action = DragAction.Cancel;
+        Assert.False(strip.IsHandleCreated);
+
+        var source = item.CreateDropSource(
+            new DataObject(), dragImage: null, cursorOffset: default, useDefaultDragImage: false);
+
+        HRESULT expected = useAsParent && allowItemReorder ? HRESULT.S_OK : HRESULT.DRAGDROP_S_CANCEL;
+        Assert.Equal(expected, source.QueryContinueDrag(false, MODIFIERKEYS_FLAGS.MK_LBUTTON));
+        Assert.False(strip.IsHandleCreated);
     }
 
-    [WinFormsTheory(Skip = "hangs CI, see https://github.com/dotnet/winforms/issues/3336")]
-    [ActiveIssue("https://github.com/dotnet/winforms/issues/3336")]
-    [MemberData(nameof(DoDragDrop_TestData))]
-    public void ToolStripItem_DoDragDrop_Invoke_ReturnsNone(object data, DragDropEffects allowedEffects)
-    {
-        using SubToolStripItem item = new();
-        Assert.Equal(DragDropEffects.None, item.DoDragDrop(data, allowedEffects));
-    }
-
-    [WinFormsTheory(Skip = "hangs CI, see https://github.com/dotnet/winforms/issues/3336")]
-    [ActiveIssue("https://github.com/dotnet/winforms/issues/3336")]
-    [MemberData(nameof(DoDragDrop_TestData))]
-    public void ToolStripItem_DoDragDrop_InvokeWithParent_ReturnsNone(object data, DragDropEffects allowedEffects)
-    {
-        using ToolStrip parent = new();
-        using SubToolStripItem item = new()
-        {
-            Parent = parent
-        };
-        Assert.Equal(DragDropEffects.None, item.DoDragDrop(data, allowedEffects));
-        Assert.False(parent.IsHandleCreated);
-    }
-
-    [WinFormsTheory(Skip = "hangs CI, see https://github.com/dotnet/winforms/issues/3336")]
-    [ActiveIssue("https://github.com/dotnet/winforms/issues/3336")]
-    [MemberData(nameof(DoDragDrop_TestData))]
-    public void ToolStripItem_DoDragDrop_InvokeWithParentAllowItemReorder_ReturnsNone(object data, DragDropEffects allowedEffects)
-    {
-        using ToolStrip parent = new()
-        {
-            AllowItemReorder = true
-        };
-        using SubToolStripItem item = new()
-        {
-            Parent = parent
-        };
-        Assert.Equal(DragDropEffects.None, item.DoDragDrop(data, allowedEffects));
-        Assert.False(parent.IsHandleCreated);
-    }
-
-    [WinFormsTheory(Skip = "hangs CI, see https://github.com/dotnet/winforms/issues/3336")]
-    [ActiveIssue("https://github.com/dotnet/winforms/issues/3336")]
-    [MemberData(nameof(DoDragDrop_TestData))]
-    public void ToolStripItem_DoDragDrop_InvokeWithOwner_ReturnsNone(object data, DragDropEffects allowedEffects)
-    {
-        using ToolStrip owner = new();
-        using SubToolStripItem item = new()
-        {
-            Owner = owner
-        };
-        Assert.Equal(DragDropEffects.None, item.DoDragDrop(data, allowedEffects));
-        Assert.False(owner.IsHandleCreated);
-    }
-
-    [WinFormsTheory(Skip = "hangs CI, see https://github.com/dotnet/winforms/issues/3336")]
-    [ActiveIssue("https://github.com/dotnet/winforms/issues/3336")]
-    [MemberData(nameof(DoDragDrop_TestData))]
-    public void ToolStripItem_DoDragDrop_InvokeWithOwnerAllowItemReorder_ReturnsNone(object data, DragDropEffects allowedEffects)
-    {
-        using ToolStrip owner = new()
-        {
-            AllowItemReorder = true
-        };
-        using SubToolStripItem item = new()
-        {
-            Owner = owner
-        };
-        Assert.Equal(DragDropEffects.None, item.DoDragDrop(data, allowedEffects));
-        Assert.False(owner.IsHandleCreated);
-    }
-
-    [WinFormsFact(Skip = "hangs CI, see https://github.com/dotnet/winforms/issues/3336")]
-    [ActiveIssue("https://github.com/dotnet/winforms/issues/3336")]
+    [WinFormsFact]
     public void ToolStripItem_DoDragDrop_NullData_ThrowsArgumentNullException()
     {
         using SubToolStripItem item = new();

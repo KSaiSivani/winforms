@@ -10,6 +10,7 @@ using System.Reflection;
 using System.Windows.Forms.Layout;
 using System.Windows.Forms.TestUtilities;
 using Moq;
+using Windows.Win32.System.SystemServices;
 
 namespace System.Windows.Forms.Tests;
 
@@ -2272,6 +2273,35 @@ public partial class ControlTests
         using Control control = new();
         Action dragDrop = () => control.DoDragDropAsJson<string>(null, DragDropEffects.Copy);
         dragDrop.Should().Throw<ArgumentNullException>("data");
+    }
+
+    [WinFormsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Control_DropSourceQueryContinueDrag_PreservesHandleState(bool createHandle)
+    {
+        using Control control = new();
+        IntPtr handle = createHandle ? control.Handle : IntPtr.Zero;
+        int handleCreatedCount = 0;
+        int invalidatedCount = 0;
+        int styleChangedCount = 0;
+        control.HandleCreated += (_, _) => handleCreatedCount++;
+        control.Invalidated += (_, _) => invalidatedCount++;
+        control.StyleChanged += (_, _) => styleChangedCount++;
+        control.QueryContinueDrag += (_, e) => e.Action = DragAction.Cancel;
+
+        DropSource source = new(control, new DataObject(), dragImage: null, cursorOffset: default, useDefaultDragImage: false);
+        Assert.Equal(HRESULT.DRAGDROP_S_CANCEL, source.QueryContinueDrag(false, MODIFIERKEYS_FLAGS.MK_LBUTTON));
+
+        Assert.Equal(createHandle, control.IsHandleCreated);
+        if (createHandle)
+        {
+            Assert.Equal(handle, control.Handle);
+        }
+
+        Assert.Equal(0, handleCreatedCount);
+        Assert.Equal(0, invalidatedCount);
+        Assert.Equal(0, styleChangedCount);
     }
 
     public static IEnumerable<object[]> DrawToBitmap_TestData()
