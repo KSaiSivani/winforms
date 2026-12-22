@@ -19,18 +19,6 @@ public class CollectionCodeDomSerializerTests
     [Fact]
     public void CollectionCodeDomSerializer_Deserialize_NullManager_ThrowsArgumentNullException()
     {
-        CollectionCodeDomSerializer underTest = CollectionCodeDomSerializer.Default;
-
-        Assert.Throws<ArgumentNullException>(() => underTest.Deserialize(null, new object()));
-    }
-
-    [Fact]
-    public void CollectionCodeDomSerializer_Deserialize_NullValue_ThrowsArgumentNullException()
-    {
-        DesignerSerializationManager manager = new();
-        CollectionCodeDomSerializer underTest = CollectionCodeDomSerializer.Default;
-
-        Assert.Throws<ArgumentNullException>(() => underTest.Deserialize(manager, null));
         CollectionCodeDomSerializer underTest = new();
 
         Assert.Throws<ArgumentNullException>("manager", () => underTest.Deserialize(null, new object()));
@@ -48,9 +36,6 @@ public class CollectionCodeDomSerializerTests
     [Fact]
     public void CollectionCodeDomSerializer_Serialize_NullManager_ThrowsArgumentNullException()
     {
-        CollectionCodeDomSerializer underTest = CollectionCodeDomSerializer.Default;
-
-        Assert.Throws<ArgumentNullException>(() => underTest.Serialize(null, new object()));
         CollectionCodeDomSerializer underTest = new();
 
         Assert.Throws<ArgumentNullException>("manager", () => underTest.Serialize(null, new object()));
@@ -60,12 +45,8 @@ public class CollectionCodeDomSerializerTests
     public void CollectionCodeDomSerializer_Serialize_NullValue_ThrowsArgumentNullException()
     {
         DesignerSerializationManager manager = new();
-        CollectionCodeDomSerializer underTest = CollectionCodeDomSerializer.Default;
-
-        Assert.Throws<ArgumentNullException>(() => underTest.Serialize(manager, null));
         CollectionCodeDomSerializer underTest = new();
 
         Assert.Throws<ArgumentNullException>("value", () => underTest.Serialize(manager, null));
     }
 }
-
