@@ -10153,7 +10153,11 @@ public class ToolStripItemTests
     [InlineData(true, true)]
     public void ToolStripItem_CreateDropSource_UsesReorderSourceOnlyForParent(bool useAsParent, bool allowItemReorder)
     {
+        using Control reorderSource = new();
+        reorderSource.QueryContinueDrag += (_, e) => e.Action = DragAction.Drop;
+
         using ToolStrip strip = new() { AllowItemReorder = allowItemReorder };
+        strip.ItemReorderDropSource = reorderSource;
         using ToolStripButton item = new();
         if (useAsParent)
         {
@@ -10170,7 +10174,7 @@ public class ToolStripItemTests
         var source = item.CreateDropSource(
             new DataObject(), dragImage: null, cursorOffset: default, useDefaultDragImage: false);
 
-        HRESULT expected = useAsParent && allowItemReorder ? HRESULT.S_OK : HRESULT.DRAGDROP_S_CANCEL;
+        HRESULT expected = useAsParent && allowItemReorder ? HRESULT.DRAGDROP_S_DROP : HRESULT.DRAGDROP_S_CANCEL;
         Assert.Equal(expected, source.QueryContinueDrag(false, MODIFIERKEYS_FLAGS.MK_LBUTTON));
         Assert.False(strip.IsHandleCreated);
     }
