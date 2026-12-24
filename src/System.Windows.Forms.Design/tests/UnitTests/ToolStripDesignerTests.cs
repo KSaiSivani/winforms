@@ -49,7 +49,9 @@ public class ToolStripDesignerTests
         toolStrip.Items.Add("123");
         toolStrip.Items.Add("abc");
 
-        Assert.Equal(2, toolStripDesigner.AssociatedComponents.Count);
+        Assert.Equal(
+            toolStrip.Items.Cast<ToolStripItem>(),
+            Assert.IsType<List<ToolStripItem>>(toolStripDesigner.AssociatedComponents));
         Assert.Equal(2, toolStripDesigner.ActionLists.Count);
         Assert.False(toolStripDesigner.CacheItems);
         Assert.False(toolStripDesigner.DontCloseOverflow);
@@ -66,6 +68,10 @@ public class ToolStripDesignerTests
         Assert.Equal(-1, toolStripDesigner.IndexOfItemUnderMouseToDrag);
         Assert.Null(toolStripDesigner.InsertTransaction);
         Assert.Empty(toolStripDesigner.Items);
+        List<ToolStripItem> cachedItems = Assert.IsType<List<ToolStripItem>>(toolStripDesigner.Items);
+        cachedItems.Add(toolStrip.Items[0]);
+        Assert.Same(cachedItems, toolStripDesigner.Items);
+        Assert.Same(toolStrip.Items[0], Assert.Single(toolStripDesigner.Items));
         Assert.Null(toolStripDesigner.NewItemTransaction);
         Assert.NotNull(toolStripDesigner.SelectionService);
         Assert.True(toolStripDesigner.SerializePerformLayout);
@@ -74,21 +80,24 @@ public class ToolStripDesignerTests
     }
 
     [WinFormsTheory]
-    [InlineData(SystemColorMode.Classic)]
-    [InlineData(SystemColorMode.Dark)]
+    [InlineData(SystemColorMode.Classic, 255, 171)]
+    [InlineData(SystemColorMode.Dark, 32, 140)]
     public void MiniToolStripRenderer_RenderLabelBackground_RendersExpectedColors(
-        SystemColorMode colorMode)
+        SystemColorMode colorMode,
+        int expectedBackgroundComponent,
+        int expectedForegroundComponent)
     {
         if (SystemInformation.HighContrast)
         {
             return;
         }
 
-        SystemColorMode originalColorMode = Application.ColorMode;
+        var applicationAccessor = typeof(Application).TestAccessor.Dynamic;
+        SystemColorMode? originalColorMode = applicationAccessor.s_colorMode;
 
         try
         {
-            SetColorMode(colorMode);
+            applicationAccessor.s_colorMode = colorMode;
 
             var owner = (ToolStripTemplateNode)RuntimeHelpers.GetUninitializedObject(
                 typeof(ToolStripTemplateNode));
@@ -117,16 +126,18 @@ public class ToolStripDesignerTests
 
             renderer.TestAccessor.Dynamic.OnRenderLabelBackground(eventArgs);
 
-            Color expectedBackgroundColor = colorMode == SystemColorMode.Dark
-                ? SystemColors.Control
-                : Color.White;
-            bitmap.GetPixel(5, 5).ToArgb().Should().Be(expectedBackgroundColor.ToArgb());
-            item.ForeColor.Should().Be(
-                colorMode == SystemColorMode.Dark ? SystemColors.GrayText : Color.FromArgb(171, 171, 171));
+            bitmap.GetPixel(5, 5).Should().Be(Color.FromArgb(
+                expectedBackgroundComponent,
+                expectedBackgroundComponent,
+                expectedBackgroundComponent));
+            item.ForeColor.Should().Be(Color.FromArgb(
+                expectedForegroundComponent,
+                expectedForegroundComponent,
+                expectedForegroundComponent));
         }
         finally
         {
-            SetColorMode(originalColorMode);
+            applicationAccessor.s_colorMode = originalColorMode;
         }
     }
 
@@ -150,11 +161,12 @@ public class ToolStripDesignerTests
             return;
         }
 
-        SystemColorMode originalColorMode = Application.ColorMode;
+        var applicationAccessor = typeof(Application).TestAccessor.Dynamic;
+        SystemColorMode? originalColorMode = applicationAccessor.s_colorMode;
 
         try
         {
-            SetColorMode(darkMode ? SystemColorMode.Classic : SystemColorMode.Dark);
+            applicationAccessor.s_colorMode = darkMode ? SystemColorMode.Classic : SystemColorMode.Dark;
 
             var owner = (ToolStripTemplateNode)RuntimeHelpers.GetUninitializedObject(typeof(ToolStripTemplateNode));
             using ToolStripTemplateNode.TransparentToolStrip toolStrip = new(owner)
@@ -180,21 +192,20 @@ public class ToolStripDesignerTests
             ToolStripItemRenderEventArgs eventArgs = new(graphics, item);
             renderer.DrawLabelBackground(eventArgs);
 
-            SetColorMode(darkMode ? SystemColorMode.Dark : SystemColorMode.Classic);
+            applicationAccessor.s_colorMode = darkMode ? SystemColorMode.Dark : SystemColorMode.Classic;
             renderer.State = state;
             graphics.Clear(Color.Magenta);
             renderer.DrawLabelBackground(eventArgs);
 
-            Color expectedBackgroundColor = darkMode ? SystemColors.Control : Color.White;
-            bitmap.GetPixel(5, 5).ToArgb().Should().Be(expectedBackgroundColor.ToArgb());
+            bitmap.GetPixel(5, 5).Should().Be(darkMode ? Color.FromArgb(32, 32, 32) : Color.FromArgb(255, 255, 255));
             // ForeColor stores the renderer's default border color without dark-mode conversion.
-            item.ForeColor.Should().Be(darkMode ? SystemColors.GrayText : Color.FromArgb(171, 171, 171));
+            item.ForeColor.Should().Be(darkMode ? Color.FromArgb(140, 140, 140) : Color.FromArgb(171, 171, 171));
 
             Rectangle hotRegion = owner.HotRegion;
             if (state is (int)TemplateNodeSelectionState.TemplateNodeSelected or (int)TemplateNodeSelectionState.MouseOverLabel)
             {
-                Color gradientStart = darkMode ? SystemColors.Control : Color.White;
-                Color gradientEnd = darkMode ? SystemColors.GrayText : Color.FromArgb(171, 171, 171);
+                Color gradientStart = darkMode ? Color.FromArgb(32, 32, 32) : Color.White;
+                Color gradientEnd = darkMode ? Color.FromArgb(140, 140, 140) : Color.FromArgb(171, 171, 171);
                 using Bitmap expectedBitmap = new(bitmap.Width, bitmap.Height);
                 using Graphics expectedGraphics = Graphics.FromImage(expectedBitmap);
                 using LinearGradientBrush brush = new(hotRegion, gradientStart, gradientEnd, LinearGradientMode.Vertical);
@@ -210,21 +221,17 @@ public class ToolStripDesignerTests
             {
                 Color expectedColor = (darkMode, state) switch
                 {
-                    (true, (int)TemplateNodeSelectionState.MouseOverHotRegion) => SystemColors.ButtonShadow,
-                    (true, _) => SystemColors.ControlDarkDark,
+                    (true, (int)TemplateNodeSelectionState.MouseOverHotRegion) => Color.FromArgb(70, 70, 70),
+                    (true, _) => Color.FromArgb(90, 90, 90),
                     (false, (int)TemplateNodeSelectionState.MouseOverHotRegion) => Color.FromArgb(193, 210, 238),
                     (false, _) => Color.FromArgb(152, 181, 226)
                 };
-                bitmap
-                    .GetPixel(hotRegion.Left + 1, hotRegion.Top + 1)
-                    .ToArgb()
-                    .Should()
-                    .Be(expectedColor.ToArgb());
+                bitmap.GetPixel(hotRegion.Left + 1, hotRegion.Top + 1).Should().Be(expectedColor);
             }
         }
         finally
         {
-            SetColorMode(originalColorMode);
+            applicationAccessor.s_colorMode = originalColorMode;
         }
     }
 
@@ -240,11 +247,12 @@ public class ToolStripDesignerTests
             return;
         }
 
-        SystemColorMode originalColorMode = Application.ColorMode;
+        var applicationAccessor = typeof(Application).TestAccessor.Dynamic;
+        SystemColorMode? originalColorMode = applicationAccessor.s_colorMode;
 
         try
         {
-            SetColorMode(darkMode ? SystemColorMode.Classic : SystemColorMode.Dark);
+            applicationAccessor.s_colorMode = darkMode ? SystemColorMode.Classic : SystemColorMode.Dark;
 
             var owner = (ToolStripTemplateNode)RuntimeHelpers.GetUninitializedObject(typeof(ToolStripTemplateNode));
             using MenuStrip menuStrip = new();
@@ -254,7 +262,7 @@ public class ToolStripDesignerTests
             using Graphics graphics = Graphics.FromImage(bitmap);
             ToolStripRenderEventArgs eventArgs = new(graphics, menuStrip);
 
-            SetColorMode(darkMode ? SystemColorMode.Dark : SystemColorMode.Classic);
+            applicationAccessor.s_colorMode = darkMode ? SystemColorMode.Dark : SystemColorMode.Classic;
             graphics.Clear(Color.Magenta);
 
             if (renderBorder)
@@ -266,12 +274,11 @@ public class ToolStripDesignerTests
                 renderer.DrawToolStripBackground(eventArgs);
             }
 
-            Color expectedColor = darkMode ? SystemColors.Control : Color.White;
-            bitmap.GetPixel(0, 0).ToArgb().Should().Be(expectedColor.ToArgb());
+            bitmap.GetPixel(0, 0).Should().Be(darkMode ? Color.FromArgb(32, 32, 32) : Color.FromArgb(255, 255, 255));
         }
         finally
         {
-            SetColorMode(originalColorMode);
+            applicationAccessor.s_colorMode = originalColorMode;
         }
     }
 
@@ -285,11 +292,12 @@ public class ToolStripDesignerTests
             return;
         }
 
-        SystemColorMode originalColorMode = Application.ColorMode;
+        var applicationAccessor = typeof(Application).TestAccessor.Dynamic;
+        SystemColorMode? originalColorMode = applicationAccessor.s_colorMode;
 
         try
         {
-            SetColorMode(darkMode ? SystemColorMode.Classic : SystemColorMode.Dark);
+            applicationAccessor.s_colorMode = darkMode ? SystemColorMode.Classic : SystemColorMode.Dark;
 
             var owner = (ToolStripTemplateNode)RuntimeHelpers.GetUninitializedObject(typeof(ToolStripTemplateNode));
             using ToolStrip toolStrip = new();
@@ -307,22 +315,16 @@ public class ToolStripDesignerTests
             using Graphics graphics = Graphics.FromImage(bitmap);
             ToolStripItemRenderEventArgs eventArgs = new(graphics, item);
 
-            SetColorMode(darkMode ? SystemColorMode.Dark : SystemColorMode.Classic);
+            applicationAccessor.s_colorMode = darkMode ? SystemColorMode.Dark : SystemColorMode.Classic;
             renderer.DrawSplitButton(eventArgs);
 
             Rectangle bounds = item.DropDownButtonBounds;
-            Color expectedColor = darkMode
-                ? SystemColors.ButtonShadow
-                : Color.FromArgb(193, 210, 238);
-            bitmap
-                .GetPixel(bounds.Left + 2, bounds.Top + 2)
-                .ToArgb()
-                .Should()
-                .Be(expectedColor.ToArgb());
+            bitmap.GetPixel(bounds.Left + 2, bounds.Top + 2).Should().Be(
+                darkMode ? Color.FromArgb(70, 70, 70) : Color.FromArgb(193, 210, 238));
         }
         finally
         {
-            SetColorMode(originalColorMode);
+            applicationAccessor.s_colorMode = originalColorMode;
         }
     }
 
@@ -336,11 +338,12 @@ public class ToolStripDesignerTests
             return;
         }
 
-        SystemColorMode originalColorMode = Application.ColorMode;
+        var applicationAccessor = typeof(Application).TestAccessor.Dynamic;
+        SystemColorMode? originalColorMode = applicationAccessor.s_colorMode;
 
         try
         {
-            SetColorMode(darkMode ? SystemColorMode.Classic : SystemColorMode.Dark);
+            applicationAccessor.s_colorMode = darkMode ? SystemColorMode.Classic : SystemColorMode.Dark;
 
             var owner = (ToolStripTemplateNode)RuntimeHelpers.GetUninitializedObject(typeof(ToolStripTemplateNode));
             using ToolStripLabel item = new("Type Here")
@@ -353,21 +356,14 @@ public class ToolStripDesignerTests
             ToolStripItemTextRenderEventArgs eventArgs = new(
                 graphics, item, item.Text, new Rectangle(0, 0, bitmap.Width, bitmap.Height), Color.Magenta, item.Font, TextFormatFlags.Default);
 
-            SetColorMode(darkMode ? SystemColorMode.Dark : SystemColorMode.Classic);
+            applicationAccessor.s_colorMode = darkMode ? SystemColorMode.Dark : SystemColorMode.Classic;
             renderer.DrawItemText(eventArgs);
 
-            eventArgs.TextColor.Should().Be(darkMode ? SystemColors.GrayText : Color.Magenta);
+            eventArgs.TextColor.Should().Be(darkMode ? Color.FromArgb(140, 140, 140) : Color.Magenta);
         }
         finally
         {
-            SetColorMode(originalColorMode);
+            applicationAccessor.s_colorMode = originalColorMode;
         }
-    }
-
-    private static void SetColorMode(SystemColorMode colorMode)
-    {
-#pragma warning disable WFO5001
-        Application.SetColorMode(colorMode);
-#pragma warning restore WFO5001
     }
 }
