@@ -1758,11 +1758,11 @@ internal class ToolStripTemplateNode : IMenuStatusHandler
 
             if (isDarkMode)
             {
-                _defaultBorderColor = Color.FromArgb(140, 140, 140);
-                _dropDownMouseOverColor = Color.FromArgb(70, 70, 70);
-                _dropDownMouseDownColor = Color.FromArgb(90, 90, 90);
-                _toolStripBorderColor = Color.FromArgb(32, 32, 32);
-                _labelBorderColor = Color.FromArgb(200, 200, 200);
+                _defaultBorderColor = SystemColors.GrayText;
+                _dropDownMouseOverColor = SystemColors.ButtonShadow;
+                _dropDownMouseDownColor = SystemColors.ControlDarkDark;
+                _toolStripBorderColor = SystemColors.Control;
+                _labelBorderColor = SystemColors.InactiveCaptionText;
             }
             else
             {
